@@ -83,6 +83,10 @@ const api = {
     onLogin: (cb) => on('music:login', cb),
     state: () => ipcRenderer.invoke('music:state'),
     enqueue: (song, requester) => ipcRenderer.invoke('music:enqueue', song, requester),
+    // 自己的歌单：列表 / 曲目 / 整单入队（仍然走 web 接口，不驱动本地客户端）
+    playlists: () => ipcRenderer.invoke('music:playlists'),
+    playlistTracks: (id, limit) => ipcRenderer.invoke('music:playlistTracks', id, limit),
+    enqueuePlaylist: (id, opts) => ipcRenderer.invoke('music:enqueuePlaylist', id, opts),
     // B 站视频（BV 号）也进同一条队列
     videoInfo: (text) => ipcRenderer.invoke('music:videoInfo', text),
     enqueueVideo: (v, requester) => ipcRenderer.invoke('music:enqueueVideo', v, requester),

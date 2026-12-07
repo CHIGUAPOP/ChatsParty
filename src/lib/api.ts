@@ -254,6 +254,14 @@ export interface AppConfig {
     announce: boolean
     replyInChat: boolean
     cookie: string
+    /** 自己的歌单（账号里的）。仍然走 web 接口取音频 */
+    playlist?: {
+      /** 上次放的是哪个歌单，界面下次打开直接选中 */
+      lastId?: number
+      lastName?: string
+      /** 一次整单入队的上限 */
+      maxEnqueue?: number
+    }
   }
   /** B 站视频的声音（画面在官方内嵌播放器里，跨域碰不到它的音量） */
   video: {
@@ -294,8 +302,41 @@ export interface MusicSong {
 }
 
 /** 网易云登录态。没填 Cookie 或 Cookie 失效时 loggedIn=false */
+/** 账号里的一个歌单（我创建 / 我收藏） */
+export interface MusicPlaylist {
+  id: number
+  name: string
+  trackCount: number
+  coverImgUrl?: string
+  /** 5 = 我喜欢的音乐；其余是自建 / 收藏的歌单 */
+  specialType?: number
+  /** 0 = 公开 */
+  privacy?: number
+  userId?: number
+  updateTime?: number
+}
+
+/** 一个歌单的曲目（主进程那边把权限合并好了再发过来） */
+export interface MusicPlaylistDetail {
+  ok: boolean
+  reason?: string
+  message?: string
+  playlist?: {
+    id: number
+    name: string
+    trackCount: number
+    /** 歌单真实曲目数（tracks 只取了前 limit 条） */
+    total: number
+    coverImgUrl?: string
+    specialType?: number
+  }
+  tracks?: MusicSong[]
+}
+
 export interface MusicAccount {
   loggedIn: boolean
+  /** 自己的 uid。查「我的歌单」要靠它 */
+  userId?: number
   nickname: string
   vip: boolean
   vipType: number
@@ -315,6 +356,13 @@ export interface MusicQueueItem {
   qid?: number
   /** 'song' 是老数据（没有这个字段）的默认值 */
   kind?: 'song' | 'video'
+  /**
+   * 这条是谁放进来的。老数据（没有这个字段）一律当 request。
+   *  - request  观众在弹幕里点的
+   *  - self     主播在界面上自己搜了点的
+   *  - playlist 主播从自己的歌单放进去的（不占观众点歌的名额，OBS 待播列表也不显示）
+   */
+  source?: 'request' | 'self' | 'playlist'
   id: number
   name: string
   artists: string
@@ -632,6 +680,34 @@ interface Bridge {
     onLogin: (cb: (r: { ok: boolean; cookie?: string; nickname?: string; vip?: boolean; cancelled?: boolean; message?: string }) => void) => () => void
     state: () => Promise<MusicState>
     enqueue: (song: MusicSong, requester?: string) => Promise<{ ok: boolean; position?: number; reason?: string }>
+    /** 我的歌单列表。没登录时 ok=false、reason='no-login' */
+    playlists: () => Promise<{
+      ok: boolean
+      reason?: string
+      message?: string
+      uid?: number
+      nickname?: string
+      playlists?: MusicPlaylist[]
+    }>
+    /** 一个歌单里的曲目 */
+    playlistTracks: (id: number, limit?: number) => Promise<MusicPlaylistDetail>
+    /**
+     * 整单入队。
+     *   replace  先清空队列（当前正在播的那首不动）
+     *   playNow  立刻从歌单第一首开始，不等当前这首播完
+     */
+    enqueuePlaylist: (
+      id: number,
+      opts?: { replace?: boolean; playNow?: boolean; shuffle?: boolean; limit?: number; requester?: string },
+    ) => Promise<{
+      ok: boolean
+      added?: number
+      total?: number
+      shuffled?: boolean
+      reason?: string
+      message?: string
+      playlist?: { id: number; name: string }
+    }>
     /** 查一条 B 站视频（BV 号或链接） */
     videoInfo: (text: string) => Promise<VideoInfo>
     /** B 站视频入同一条队列 */

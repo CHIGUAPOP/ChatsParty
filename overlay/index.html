@@ -1314,6 +1314,12 @@
         return Math.min(Math.floor(v), 10)
       }
 
+      /** 这一条是谁放的。歌单条目记的是歌单名，不加「点的」 */
+      function whoOf(it) {
+        if (!it || !it.requester) return ''
+        return it.source === 'playlist' ? it.requester : it.requester + ' 点的'
+      }
+
       function renderMusic() {
         // 这个源不负责点歌就整块不画（哪怕配置里开着）——
         // 拆开用的时候，主播是拿四个源各自摆位的，多画一块反而碍事
@@ -1323,7 +1329,10 @@
           return
         }
         const cur = musicState.current
-        const items = (musicState.items || []).slice(0, queueCount())
+        // 歌单条目是主播放的背景，不进「待播」列表 —— 几百首的歌单会把面板塞满，
+        // 观众点的歌反而被挤到看不见
+        const all = (musicState.items || []).filter((it) => it.source !== 'playlist')
+        const items = all.slice(0, queueCount())
         musicEl.setAttribute('data-pos', cfg.musicPos || 'tl')
         // 一首歌都没有就整块藏起来，别在画面上留一个空框
         const show = cfg.showMusic !== false && (cur || items.length > 0)
@@ -1400,7 +1409,7 @@
           const body = el('div', 'cp-mbody')
           body.appendChild(el('div', 'cp-mlabel', '正在播放 · 视频'))
           body.appendChild(el('div', 'cp-mtitle', cur.name || '未命名'))
-          const sub = [cur.artists, cur.requester ? cur.requester + ' 点的' : ''].filter(Boolean).join(' · ')
+          const sub = [cur.artists, whoOf(cur)].filter(Boolean).join(' · ')
           if (sub) body.appendChild(el('div', 'cp-msub', sub))
           card.appendChild(body)
           musicEl.appendChild(card)
@@ -1433,7 +1442,7 @@
             const body = el('div', 'cp-mbody')
             body.appendChild(el('div', 'cp-mlabel', isVideo ? '正在播放 · 视频' : '正在播放'))
             body.appendChild(el('div', 'cp-mtitle', cur.name || '未命名'))
-            const sub = [cur.artists, cur.requester ? cur.requester + ' 点的' : ''].filter(Boolean).join(' · ')
+            const sub = [cur.artists, whoOf(cur)].filter(Boolean).join(' · ')
             body.appendChild(el('div', 'cp-msub', sub || '—'))
             card.appendChild(body)
             musicEl.appendChild(card)
@@ -1441,7 +1450,7 @@
         }
         if (items.length) {
           const box = el('div', 'cp-mqueue')
-          box.appendChild(el('div', 'cp-mlabel cp-mqueue__head', '待播 ' + (musicState.queued || items.length) + ' 首'))
+          box.appendChild(el('div', 'cp-mlabel cp-mqueue__head', '待播 ' + all.length + ' 首'))
           items.forEach((it, i) => {
             const row = el('div', 'cp-mrow')
             row.appendChild(el('span', 'cp-mrow__no', String(i + 1)))

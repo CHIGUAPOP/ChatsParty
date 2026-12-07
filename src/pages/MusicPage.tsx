@@ -1,6 +1,6 @@
 import React from 'react'
-import { api, AppConfig, MusicAccount, MusicSong } from '../lib/api'
-import { Button, Card, Chip, Icon, Row, SectionTitle, Select, Slider, Switch, TextField, useLiveSave } from '../components/ui'
+import { api, AppConfig, MusicAccount, MusicPlaylist, MusicSong } from '../lib/api'
+import { Button, SettingsGroup, Chip, Icon, Row, SectionTitle, Select, Slider, Switch, TextField, useLiveSave } from '../components/ui'
 import VideoStage from '../components/VideoStage'
 import { useMusicPlayer } from '../lib/music-engine'
 import { VideoInfo } from '../lib/api'
@@ -129,6 +129,100 @@ export default function MusicPage({ config, patch, notify }: Props) {
     if (r.ok) notify(`已加入点歌队列（第 ${r.position} 位）`)
     else notify(r.reason === 'full' ? '歌单满了，先放完几首' : '加入失败', true)
   }
+  /* ---------------- 我的歌单 ---------------- */
+  const [playlists, setPlaylists] = React.useState<MusicPlaylist[]>([])
+  const [plLoading, setPlLoading] = React.useState(false)
+  const [plError, setPlError] = React.useState('')
+  const [plDetail, setPlDetail] = React.useState<{ id: number; name: string; total: number } | null>(null)
+  const [plTracks, setPlTracks] = React.useState<MusicSong[]>([])
+  const [plTracksLoading, setPlTracksLoading] = React.useState(false)
+  const [plBusy, setPlBusy] = React.useState(false)
+  const [plPage, setPlPage] = React.useState(1)
+
+  /** 队列里这一条是谁放的。歌单条目记的是歌单名，不加「点的」 */
+  const whoOf = (it: { requester?: string; source?: string }) =>
+    !it.requester ? '' : it.source === 'playlist' ? ` · 歌单「${it.requester}」` : ` · ${it.requester}点的`
+
+  const loadPlaylists = async () => {
+    setPlLoading(true)
+    setPlError('')
+    try {
+      const r = await api.music.playlists()
+      if (!r.ok) {
+        setPlaylists([])
+        setPlError(r.message || '读取歌单失败')
+        return
+      }
+      setPlaylists(r.playlists || [])
+    } catch (e: any) {
+      setPlError(String(e?.message || e))
+    } finally {
+      setPlLoading(false)
+    }
+  }
+
+  /** 一页显示多少首。整单一次拉回来（接口的偏移参数实测不生效），翻页在本地切 */
+  const PL_PAGE_SIZE = 20
+  /** 一次最多拉多少首 —— 接口上限 500，再多拉不到 */
+  const PL_FETCH = 500
+
+  const openPlaylist = async (p: MusicPlaylist) => {
+    // 再点一次已经展开的那个歌单 = 收起
+    if (plDetail?.id === p.id) {
+      setPlDetail(null)
+      setPlTracks([])
+      setPlPage(1)
+      return
+    }
+    setPlTracksLoading(true)
+    try {
+      const r = await api.music.playlistTracks(p.id, PL_FETCH)
+      if (!r.ok || !r.playlist) {
+        notify(r.message || '这个歌单读取失败', true)
+        return
+      }
+      setPlDetail({ id: r.playlist.id, name: r.playlist.name, total: r.playlist.total })
+      setPlTracks(r.tracks || [])
+      setPlPage(1)
+    } catch (e: any) {
+      notify(String(e?.message || e), true)
+    } finally {
+      setPlTracksLoading(false)
+    }
+  }
+
+  /** 收起曲目列表 */
+  const closePlaylist = () => {
+    setPlDetail(null)
+    setPlTracks([])
+    setPlPage(1)
+  }
+
+  const plPageCount = Math.max(1, Math.ceil(plTracks.length / PL_PAGE_SIZE))
+  const plPageTracks = plTracks.slice((plPage - 1) * PL_PAGE_SIZE, plPage * PL_PAGE_SIZE)
+
+  /**
+   * now = 立刻播（清空队列并从第一首开始）；否则追加到队列末尾。
+   * shuffle = 打乱整单：先把整单拉回来洗牌，再放前 maxEnqueue 首进队列。
+   */
+  const playPlaylist = async (p: MusicPlaylist, now: boolean, shuffle = false) => {
+    setPlBusy(true)
+    try {
+      const r = await api.music.enqueuePlaylist(p.id, { replace: now, playNow: now, shuffle })
+      if (r.ok) {
+        const how = shuffle ? '随机播放' : now ? '开始播放' : '已加入队列'
+        notify(`${how}歌单「${p.name}」（${r.added} 首）`)
+      } else notify(r.message || '加入失败', true)
+    } catch (e: any) {
+      notify(String(e?.message || e), true)
+    } finally {
+      setPlBusy(false)
+    }
+  }
+
+  React.useEffect(() => {
+    loadPlaylists()
+  }, [])
 
   const lookupVideo = async () => {
     const t = bvText.trim()
@@ -185,6 +279,8 @@ export default function MusicPage({ config, patch, notify }: Props) {
     notify(r.nickname ? `已登录 ${r.nickname}${r.vip ? ' · 会员' : ''}，Cookie 已保存` : '登录成功，Cookie 已保存')
     // 立刻用新 Cookie 查一次，界面上的登录状态马上就对
     api.music.account().then(setAcct).catch(() => {})
+    // 登录了才看得到歌单，顺手拉一次
+    loadPlaylists()
   }), [notify])
 
   const startWebLogin = async () => {
@@ -214,6 +310,7 @@ export default function MusicPage({ config, patch, notify }: Props) {
       const r = await api.music.account()
       setAcct(r)
       if (!r.loggedIn) notify(typed ? 'Cookie 没被认出来，可能已失效或被登出' : '当前是匿名身份，会员歌曲点不了', true)
+      else loadPlaylists()
     } catch (e: any) {
       notify(String(e?.message || e), true)
     } finally {
@@ -231,7 +328,9 @@ export default function MusicPage({ config, patch, notify }: Props) {
 
   return (
     <div className="music-page">
-      <Card title="正在播放" desc={cur ? `${cur.requester || '主播'}点的` : '队列空着的时候这里是空的'}>
+      <div className="music-cols">
+        <div className="music-cols__main">
+          <SettingsGroup icon="play" title="正在播放" desc={cur ? (cur.source === 'playlist' ? `来自歌单「${cur.requester || '歌单'}」` : `${cur.requester || '主播'}点的`) : '队列空着的时候这里是空的'}>
         <div className="music-now">
           {!video && (
             <div className="music-now__cover">
@@ -334,9 +433,9 @@ export default function MusicPage({ config, patch, notify }: Props) {
             })}
           </div>
         )}
-      </Card>
+      </SettingsGroup>
 
-      <Card title="点歌" desc="主播自己搜，或者让观众在弹幕里发「点歌 歌名」">
+          <SettingsGroup icon="search" title="点歌" desc="主播自己搜，或者让观众在弹幕里发「点歌 歌名」">
         <div className="row">
           <div className="music-search">
             <input
@@ -375,9 +474,106 @@ export default function MusicPage({ config, patch, notify }: Props) {
             ))}
           </div>
         )}
-      </Card>
+      </SettingsGroup>
 
-      <Card title="点 B 站视频" desc="粘 BV 号或视频链接，和点歌共用同一条队列；观众也能在弹幕里发「点歌 BV号」">
+      <SettingsGroup
+        icon="music" title="我的歌单"
+        desc="放你自己的歌单。观众点的歌会插在它前面，播完再回到歌单"
+        actions={
+          <Button variant="text" small onClick={loadPlaylists} disabled={plLoading} icon="refresh">
+            {plLoading ? '读取中…' : '刷新'}
+          </Button>
+        }
+      >
+        {plError && <div className="tip">{plError}</div>}
+
+        {!plError && playlists.length === 0 && !plLoading && (
+          <div className="empty-state" style={{ padding: 18 }}>
+            还没有歌单 —— 先在下面的「点歌设置」里登录网易云，再点右上角刷新
+          </div>
+        )}
+
+        {playlists.length > 0 && (
+          <div className="music-results">
+            {playlists.map((p) => (
+              <div key={p.id} className="music-result music-result--playlist">
+                <div className="music-result__main">
+                  <span className="music-result__name">{p.name}</span>
+                  {p.specialType === 5 && <Chip variant="gift">我喜欢的音乐</Chip>}
+                  <span className="music-result__meta">{p.trackCount} 首</span>
+                </div>
+                <div className="music-result__actions">
+                  <Button variant="outlined" small onClick={() => openPlaylist(p)} disabled={plTracksLoading} icon="music">
+                    {plDetail?.id === p.id ? '收起' : '看曲目'}
+                  </Button>
+                  <Button variant="outlined" small onClick={() => playPlaylist(p, false)} disabled={plBusy} icon="add">
+                    加入队列
+                  </Button>
+                  <Button variant="filled" small onClick={() => playPlaylist(p, true)} disabled={plBusy} icon="play">
+                    播放
+                  </Button>
+                  <Button variant="tonal" small onClick={() => playPlaylist(p, true, true)} disabled={plBusy} icon="shuffle">
+                    随机播放
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {plDetail && (
+          <>
+            <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+              <SectionTitle>{`「${plDetail.name}」的曲目`}</SectionTitle>
+              <Button variant="text" small onClick={closePlaylist}>
+                收起
+              </Button>
+            </div>
+            <div className="tip" style={{ marginBottom: 6 }}>
+              {plTracks.length < plDetail.total
+                ? `共 ${plDetail.total} 首，接口一次最多给 ${plTracks.length} 首 —— 下面是前 ${plTracks.length} 首`
+                : `共 ${plTracks.length} 首`}
+            </div>
+            <div className="music-results">
+              {plPageTracks.map((s) => (
+                <div key={s.id} className="music-result">
+                  <div className="music-result__main">
+                    <span className="music-result__name">{s.name}</span>
+                    {s.alias && <span className="music-result__alias">{s.alias}</span>}
+                    <span className="music-result__meta">
+                      {s.artists}
+                      {s.album ? ` · ${s.album}` : ''}
+                    </span>
+                  </div>
+                  <span className="music-result__dur">{s.durationText}</span>
+                  {!s.playable && <Chip variant="guard">版权受限</Chip>}
+                  <Button variant="outlined" small onClick={() => enqueue(s)} icon="add" disabled={!s.playable}>
+                    点歌
+                  </Button>
+                </div>
+              ))}
+            </div>
+            {plPageCount > 1 && (
+              <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
+                <Button variant="text" small disabled={plPage <= 1} onClick={() => setPlPage((n) => Math.max(1, n - 1))}>
+                  上一页
+                </Button>
+                <span className="music-result__meta">{`第 ${plPage} / ${plPageCount} 页 · 共 ${plTracks.length} 首`}</span>
+                <Button variant="text" small disabled={plPage >= plPageCount} onClick={() => setPlPage((n) => Math.min(plPageCount, n + 1))}>
+                  下一页
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="tip" style={{ marginTop: 10 }}>
+          歌单里的歌和你搜出来点的歌走同一条队列：观众点的歌排在歌单前面，歌单不会把观众的名额挤掉。
+          一次最多放 {m.playlist?.maxEnqueue ?? 50} 首进队列。
+        </div>
+      </SettingsGroup>
+
+      <SettingsGroup icon="video" title="点 B 站视频" desc="粘 BV 号或视频链接，和点歌共用同一条队列；观众也能在弹幕里发「点歌 BV号」">
         <div className="row">
           <div className="music-search">
             <input
@@ -413,9 +609,11 @@ export default function MusicPage({ config, patch, notify }: Props) {
           实际能拿到哪一档由 B 站决定（这条老接口多数视频只给到 720P），正在播放的卡片上会写明实际那档。
           会员 / 充电专属的视频拿不到地址，会提示并自动跳下一首。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card title={`待播队列（${state.queued}）`} desc="观众点的和主播点的都在这里，按顺序播">
+        </div>
+        <div className="music-cols__side">
+      <SettingsGroup icon="layers" title={`待播队列（${state.queued}）`} desc="观众点的和主播点的都在这里，按顺序播">
         {state.items.length === 0 ? (
           <div className="empty-state" style={{ padding: 18 }}>
             还没有人点歌
@@ -431,7 +629,7 @@ export default function MusicPage({ config, patch, notify }: Props) {
                   {it.kind === 'video' && <Chip variant="gift">B 站视频</Chip>}
                   <span className="music-result__meta">
                     {it.artists}
-                    {it.requester ? ` · ${it.requester}点的` : ''}
+                    {whoOf(it)}
                   </span>
                 </div>
                 <span className="music-result__dur">{it.durationText}</span>
@@ -447,9 +645,9 @@ export default function MusicPage({ config, patch, notify }: Props) {
             </div>
           </div>
         )}
-      </Card>
+      </SettingsGroup>
 
-      <Card title="点歌设置" desc="接口是自己写的，不走第三方服务，也不需要登录">
+      <SettingsGroup icon="settings" title="点歌设置" desc="接口是自己写的，不走第三方服务，也不需要登录">
         <Row label="开启弹幕点歌" hint="关掉之后观众发「点歌」不再响应">
           <Switch value={m.enabled} onChange={(v) => patch({ music: { enabled: v } })} />
         </Row>
@@ -570,7 +768,9 @@ export default function MusicPage({ config, patch, notify }: Props) {
             </Button>
           )}
         </div>
-      </Card>
+      </SettingsGroup>
+        </div>
+      </div>
     </div>
   )
 }

@@ -2514,17 +2514,17 @@ body {
 /* 三块谁该高一点不是随意的：观众榜是要一直扫的，给 2 份；付费历史一条能看很久，
    给 1 份就够。控制台内容固定，不参与分配。
 
-   下限不是拍脑袋的：每张卡 = 表头(约 38px) + 内边距(8px) + 若干行。
-   观众榜一行 44px，付一行 46px —— 所以 140 保证付费历史**整两行**看得见，
+   下限不是拍脑袋的：每张卡 = 表头(约 40px) + 内边距(12px) + 若干行。
+   M3E 重排之后观众榜一行 48px、付费一行 52px —— 所以 160 才够付费历史**整两行**，
    而观众榜能保住 3 行。再往下压就会出现「第二条被裁一半」那种半吊子状态。 */
 .danmaku-side > .side-card--viewers {
   flex: 2 1 0;
-  min-height: 140px;
+  min-height: 160px;
 }
 
 .danmaku-side > .side-card--paid {
   flex: 1 1 0;
-  min-height: 140px;
+  min-height: 160px;
 }
 
 .side-card--console {
@@ -3556,11 +3556,13 @@ body {
   flex: 1 1 auto;
   min-height: 0;
 }
+/* 音乐浮窗的身体**不能留滚动条槽位**：scrollbar-gutter: stable 会在右边白占 10px，
+   实测 360 宽的窗口里卡片左边距 8、右边距 18 —— 用户看到的就是「边框不等宽」。
+   卡片自己（.side-card__body）本来就能滚，窗口矮的时候滚的是卡片内部，
+   外面这层永远不该出滚动条：直接 hidden，四边留白就都是 8px。
+   宽度反馈环也照样断掉 —— 滚动条根本不会出现，内容宽不会再变。 */
 .float-body--music {
-  overflow-y: auto;
-  /* 和 .danmaku-side 同一个环：窗口小的时候视频卡（16:9）+控件总高卡在临界值，
-     滚动条出没改内容宽 → 卡高跟着变 → 永动抖动。预留槽位断根。 */
-  scrollbar-gutter: stable;
+  overflow: hidden;
 }
 /* 播放中的浮窗：画面从窗口边一直铺到边（没有卡片留白），所以内边距归零。
    body 兼做 size 容器：.vconsole 的宽用它量的 cqw/cqh 做「宽高取小」适配 ——
@@ -4254,6 +4256,555 @@ body {
   word-break: break-word;
 }
 
+/* ============================ M3 Expressive 重排层 ============================ */
+/*
+ * 这一段只管「密度与排布」，不动任何功能：
+ *
+ *  1. 设置不再散 —— 同类开关收进一张卡，行与行之间用发丝线分；宽窗口下设置页
+ *     按两列流式排（.page-cols），窄窗口自动退回一列，不再留两条大空白边。
+ *  2. 列表行不再挤 —— 弹幕、队列、观众榜、礼物历史的行高、头像、层级按 M3 列表给足。
+ *  3. 层次靠表面染色 —— 卡片用 container-low，页面底用 surface，不靠描边。
+ *
+ * 位置放在 M2 块之前：切到 Material 2 时下面那段仍然最后生效，方角与阴影照旧。
+ */
+:root {
+  /* M3E 的容器比 M3 更圆 */
+  --cp-radius-card: 20px;
+  --cp-radius-row: 14px;
+  /* 「行太挤」就是这两个数太小 */
+  --cp-row-h: 60px;
+  --cp-list-row-h: 56px;
+  --cp-gap: 16px;
+  --cp-content-max: 1360px;
+  --cp-hairline: color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent);
+}
+
+html[data-style='m2'] {
+  --cp-radius-card: 4px;
+  --cp-radius-row: 4px;
+}
+
+/* ---- 外壳：导航栏 + 顶栏 ---- */
+
+.nav-rail {
+  width: 96px;
+  flex: 0 0 96px;
+  padding: 20px 0 16px;
+  gap: 6px;
+  background: var(--md-sys-color-surface-container-low);
+  border-right: none;
+}
+
+.nav-rail__logo {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+}
+
+.nav-rail__item {
+  width: 80px;
+  padding: 6px 0 8px;
+  gap: 6px;
+  border-radius: 16px;
+}
+
+/* 选中 / 悬停态：一层铺满整个条目的圆角矩形，图标和文字都在里面。
+   用户点名不要胶囊 —— 原来那颗「图标后面的胶囊」圆角是满的（9999px），
+   而且中心比图标低 4px（实测：胶囊中心 y=108、图标中心 y=104），
+   按下时整条以自己的中心缩，高亮和图标就各走各的。
+   现在高亮和条目是同一个盒子、同一套圆角，按下一起缩，不会错位。 */
+.nav-rail__indicator {
+  inset: 0;
+  height: auto;
+  border-radius: 16px;
+}
+
+.nav-rail__label {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+}
+
+.nav-rail__item.is-active .nav-rail__label {
+  font-weight: 700;
+}
+
+.top-bar {
+  height: 72px;
+  flex: 0 0 72px;
+  gap: 12px;
+  padding: 0 32px;
+}
+
+.top-bar__title {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.content {
+  padding: 8px 32px 48px;
+}
+
+.section {
+  max-width: var(--cp-content-max);
+}
+
+.section__title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  margin: 20px 0 10px 4px;
+}
+
+/* ---- 卡片 ---- */
+
+.card {
+  padding: 24px;
+  border-radius: var(--cp-radius-card);
+}
+
+.card + .card {
+  margin-top: var(--cp-gap);
+}
+
+.card__title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+  margin: 0 0 6px;
+}
+
+.card__desc {
+  font-size: 13.5px;
+  line-height: 1.6;
+  margin: 0 0 20px;
+}
+
+/* ---- 设置行：行高给足，行与行之间一条发丝线 ---- */
+
+.row--setting {
+  min-height: var(--cp-row-h);
+  padding: 12px 0;
+  gap: 24px;
+}
+
+.row--setting + .row--setting {
+  margin-top: 0;
+  border-top: 1px solid var(--cp-hairline);
+}
+
+.row--setting .row__label {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.row--setting .row__hint {
+  font-size: 13px;
+  line-height: 19px;
+  margin-top: 3px;
+}
+
+/* ---- 设置分组：图标 + 标题 + 一组行 ---- */
+
+.sgroup__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sgroup__icon {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.sgroup__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sgroup__title {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+}
+
+.sgroup__desc {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--md-sys-color-on-surface-variant);
+  margin: 4px 0 0;
+}
+
+.sgroup__rows {
+  margin-top: 12px;
+}
+
+.sgroup__rows > .row--setting:first-child {
+  padding-top: 4px;
+}
+
+/* ---- 分组里的间距契约 ----
+   行与行之间是发丝线列表（.row--setting + .row--setting 故意 margin-top: 0），贴住是对的；
+   但「提示条 / 输入框 / 按钮行」和设置行挨着时没人管 —— 实测 0px 贴死：
+   连接页 提示条→设置行、点歌页 输入框→按钮行、语音页 下拉框→设置行，各中招一次。
+   契约补上：分组里凡是不属于设置行的块，只要后面还有东西，下面就留一条缝。
+   写在「前一块」上而不是「后一块」上，是为了不会把已有的间距改小 ——
+   相邻外边距折叠取大值，后一块自己的 margin-top 照样生效。 */
+.sgroup__rows > :not(.row--setting):not(:last-child) {
+  margin-bottom: var(--cp-gap);
+}
+
+/* ---- 设置页两列流式：宽窗口两列，窄了自动一列 ---- */
+
+.page-cols {
+  columns: 2 440px;
+  column-gap: var(--cp-gap);
+}
+
+.page-cols > * {
+  break-inside: avoid;
+}
+
+.page-cols > .card,
+.page-cols > .sgroup {
+  margin: 0 0 var(--cp-gap);
+}
+
+/* ---- 页面块的间距契约 ----
+   原来只有分栏容器里的块有间距（上面那条 .page-cols > *），直接放在 .section 里的
+   整宽块没人管 —— 连接页的「开播准备」卡整宽、必须放在分栏外面，于是和下面的卡
+   实测 0px 贴死（1180 / 1440 / 960 三档都一样）。
+   契约补到 .section 这一层：整宽块和分栏容器只要后面还有东西，下面就留一条缝。 */
+.section > .card:not(:last-child),
+.section > .page-cols:not(:last-child) {
+  margin-bottom: var(--cp-gap);
+}
+
+/* 分区标题横跨两列 —— 它是「这一堆是干什么的」，不该被劈成两半 */
+.page-cols > .section__title {
+  column-span: all;
+  margin: 8px 0 4px;
+}
+
+/* ---- 按钮：M3E 的按钮更高更圆 ---- */
+
+.btn {
+  height: 44px;
+  padding: 0 28px;
+  font-size: 15px;
+}
+
+.btn--sm {
+  height: 36px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+.field__input,
+.field__select,
+.field__textarea {
+  border-radius: 10px 10px 0 0;
+}
+
+/* ---- 弹幕列表 ---- */
+
+.danmaku-page {
+  padding: 8px 32px 24px;
+  gap: var(--cp-gap);
+}
+
+.danmaku-list {
+  padding: 10px;
+  border-radius: var(--cp-radius-card);
+}
+
+.danmaku-item {
+  gap: 14px;
+  min-height: var(--cp-list-row-h);
+  padding: 10px 14px;
+  border-radius: var(--cp-radius-row);
+}
+
+.danmaku-item + .danmaku-item {
+  margin-top: 4px;
+}
+
+.danmaku-head {
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.danmaku-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.danmaku-text {
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.avatar {
+  width: 40px;
+  height: 40px;
+}
+
+/* ---- 弹幕页右侧栏 ---- */
+
+.danmaku-side {
+  flex: 0 0 360px;
+  gap: var(--cp-gap);
+}
+
+.side-card {
+  border-radius: var(--cp-radius-card);
+}
+
+.side-card__head {
+  padding: 10px 8px 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.side-card__body {
+  padding: 6px;
+}
+
+.plist__row {
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 10px;
+  align-items: center;
+  border-radius: var(--cp-radius-row);
+}
+
+.plist__text {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.vlist__row {
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: var(--cp-radius-row);
+}
+
+/* ---- 点歌：搜索结果与待播队列共用 .music-result ---- */
+
+.music-result {
+  gap: 14px;
+  min-height: var(--cp-list-row-h);
+  padding: 10px 12px;
+  border-radius: var(--cp-radius-row);
+}
+
+.music-result + .music-result {
+  margin-top: 4px;
+  border-top: none;
+}
+
+.music-result__no {
+  width: 24px;
+  font-size: 13px;
+}
+
+.music-result__name {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.music-result__meta {
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+/* 歌单行：名字一行、按钮一行。
+   四个按钮和名字挤在同一条 flex 行里时，名字列会被压到 0 宽
+   （实测 1180 宽窗口：名字 0px，徽章往右溢出 16px 压在「看曲目」上），
+   所以歌单行单独换行排：上面是名字 + 徽章 + 首数，下面是按钮，窄了按钮再折。 */
+.music-result--playlist {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.music-result--playlist .music-result__main {
+  flex: 1 1 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.music-result--playlist .music-result__name {
+  min-width: 0;
+}
+
+.music-result--playlist .music-result__meta {
+  margin-top: 0;
+}
+
+.music-result__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  max-width: 100%;
+}
+
+/* ---- 点歌页：播放卡独占一行，下面左搜歌右队列 ---- */
+
+.music-page {
+  max-width: var(--cp-content-max);
+  margin: 0 auto;
+  gap: var(--cp-gap);
+}
+
+.music-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: var(--cp-gap);
+  align-items: start;
+}
+
+.music-cols > * {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cp-gap);
+}
+
+/* 栏内已经有 gap 了，卡片之间不要再叠一层外边距 */
+.music-cols .card + .card {
+  margin-top: 0;
+}
+
+@media (max-width: 1100px) {
+  .music-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 标签不许被挤成竖排：分组头里的操作区、徽章都按内容定宽 */
+.sgroup__head > .row {
+  flex: 0 0 auto;
+}
+
+.chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* ---- OBS「拆开用」：地址那列跟着卡片自己的宽度折行，不看窗口宽度 ----
+   以前按窗口宽度判断，卡片进了两列布局之后窗口还宽、卡片已经窄了，
+   地址就被压成一小截。现在改用容器查询，卡片多宽它就按多宽排。 */
+.panel-src {
+  container-type: inline-size;
+}
+
+@container (max-width: 620px) {
+  .panel-src__row {
+    grid-template-columns: auto auto;
+    justify-content: start;
+    justify-items: start;
+    row-gap: 6px;
+  }
+
+  .panel-src__name {
+    grid-column: 1 / -1;
+  }
+
+  .panel-src__hint {
+    display: none;
+  }
+
+  .panel-src__url {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 分组头在窄卡片里让操作区换到下一行，别把说明文字挤成一条细柱 */
+.sgroup {
+  container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+  .sgroup__head {
+    flex-wrap: wrap;
+  }
+
+  .sgroup__text {
+    min-width: 240px;
+  }
+}
+
+/* ---- 说明气泡：平时只占标题旁边一个 ⓘ，停上去 / 点一下 / 键盘聚焦才把整段说明弹出来 ---- */
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 2px;
+  flex: 0 0 auto;
+}
+
+/* 图标是 .nav-rail__icon，会被样式表一律撑成 24px，这里收回 16px */
+.hint__btn .nav-rail__icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* 点得着的范围给 28px（图标本身还是 16px）：20px 的热区在标题旁边太难点准，
+   界面自检也会把它算成「挤压」。 */
+.hint__btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  border-radius: var(--md-sys-shape-corner-full);
+  display: grid;
+  place-items: center;
+  cursor: help;
+  opacity: 0.72;
+  transition:
+    opacity var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+}
+
+.hint__btn:hover,
+.hint__btn:focus-visible {
+  opacity: 1;
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.hint__pop {
+  position: fixed;
+  z-index: 120;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: var(--cp-radius-row);
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
 /* ============================ Material 2 风格 ============================ */
 /*
  * 只切 <html data-style="m2">。浮窗与主窗口共用这份样式表和同一批令牌，
@@ -4371,6 +4922,10 @@ html[data-style='m2'] .speech-chip,
 html[data-style='m2'] .update-chip,
 html[data-style='m2'] .onb__tag,
 html[data-style='m2'] .chip {
+  border-radius: 4px;
+}
+
+html[data-style='m2'] .hint__pop {
   border-radius: 4px;
 }
 

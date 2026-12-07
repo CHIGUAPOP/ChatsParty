@@ -1,7 +1,7 @@
 import React from 'react'
 import { api, AppConfig, LlmProvider, VoiceProfile, VoiceSearchHit } from '../lib/api'
 import { inspectKey, keySummary } from '../lib/keys'
-import { Button, Card, Row, SectionTitle, Select, Slider, Switch, TextArea, TextField, useLiveSave } from '../components/ui'
+import { Button, SectionTitle, SettingsGroup, Row, Select, Slider, Switch, TextArea, TextField, useLiveSave } from '../components/ui'
 
 interface Props {
   config: AppConfig
@@ -14,8 +14,7 @@ const SOURCE_LABEL: Record<string, string> = {
   fish: 'Fish Audio',
   edge: 'Edge 朗读',
   openai: 'OpenAI',
-  system: '系统语音',
-}
+  system: '系统语音' }
 
 /**
  * 平台密钥输入行：边打边存 + 一键校验 + 指纹回显。
@@ -32,8 +31,7 @@ function KeyRow({
   source,
   value,
   onSave,
-  notify,
-}: {
+  notify }: {
   label: string
   source: string
   value: string
@@ -158,8 +156,7 @@ function AliasField({
   placeholder,
   value,
   onSave,
-  notify,
-}: {
+  notify }: {
   label: string
   placeholder?: string
   value: string[]
@@ -343,8 +340,8 @@ function DesignExpander({ config, patch, notify }: Props) {
   }
 
   return (
-    <Card
-      title="音色设计扩写（LLM）"
+    <SettingsGroup
+      icon="palette" title="音色设计扩写（LLM）"
       desc="观众发「#设计 御姐音」这种要求太糙，先让文本大模型按公式补全成一段结构化描述，再交给 MiMo 的音色设计模型。扩写失败会自动用原话兜底，不会卡住观众。"
       actions={
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -514,7 +511,7 @@ function DesignExpander({ config, patch, notify }: Props) {
         扩写只在观众发 <span className="mono">#设计</span> 时触发一次，不参与日常朗读，花的 token 可以忽略。
         没填 Key 或调用失败时，会自动用观众的原文继续设计 —— 不会出现「设计不了」的死路。
       </div>
-    </Card>
+    </SettingsGroup>
   )
 }
 
@@ -672,10 +669,9 @@ export default function VoicesPage({ config, patch, notify }: Props) {
   const boundCount = Object.keys(bindings).length
 
   return (
-    <div className="section">
-      <SectionTitle>在线音色库</SectionTitle>
-      <Card
-        title="搜索各平台的音色"
+    <div className="section page-cols">
+      <SettingsGroup
+        icon="search" title="搜索各平台的音色"
         desc="实时去平台拉，不缓存名单。Fish（fish.audio）音色库里搜到的音色可以直接引用，不用先克隆 —— 它是按名字匹配的，搜不到时可以往后翻几页或换个更短的关键词。"
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
@@ -776,8 +772,7 @@ export default function VoicesPage({ config, patch, notify }: Props) {
               { value: '', label: '自动（按音色档案）' },
               ...fishModels.map((m) => ({
                 value: m,
-                label: /flash|turbo/.test(m) ? `${m}（更快 · 更省）` : m,
-              })),
+                label: /flash|turbo/.test(m) ? `${m}（更快 · 更省）` : m })),
             ]}
           />
           <TextField
@@ -841,10 +836,9 @@ export default function VoicesPage({ config, patch, notify }: Props) {
           身份通、合成被 402，是 API 额度不够；被 403，是这把 Key <strong>没有 TTS 权限</strong>；
           被 401，才是 Key 本身不对。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>已注册的音色</SectionTitle>
-      <Card title="观众可绑定的名单" desc={`共 ${library.length} 个音色，${boundCount} 人已绑定。只有这里注册过的音色才会用对应的平台，其余回落全局默认。`}>
+      <SettingsGroup icon="users" title="观众可绑定的名单" desc={`共 ${library.length} 个音色，${boundCount} 人已绑定。只有这里注册过的音色才会用对应的平台，其余回落全局默认。`}>
         {orphanUids.length > 0 && (
           <div className="tip tip--warn" style={{ marginBottom: 12 }}>
             有 {orphanUids.length} 条绑定指向已经不在库里的音色（uid {orphanUids.slice(0, 3).join('、')}），这些人现在只会听到默认音色。
@@ -906,13 +900,11 @@ export default function VoicesPage({ config, patch, notify }: Props) {
             })}
           </div>
         )}
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>音色设计</SectionTitle>
       <DesignExpander config={config} patch={patch} notify={notify} />
 
-      <SectionTitle>弹幕命令</SectionTitle>
-      <Card title="观众怎么用" desc="命令前缀和门槛都在下面改。命令弹幕本身不会被朗读。">
+      <SettingsGroup icon="chat" title="观众怎么用" desc="命令前缀和门槛都在下面改。命令弹幕本身不会被朗读。">
         <div className="grid">
           <Row label="启用弹幕音色命令">
             <Switch value={p.enabled} onChange={(v) => set('enabled', v)} />
@@ -920,9 +912,9 @@ export default function VoicesPage({ config, patch, notify }: Props) {
           <TextField label="命令前缀" value={p.prefix || '#'} onChange={(v) => set('prefix', v || '#')} mono />
         </div>
         <CommandNamesCard config={config} patch={patch} notify={notify} />
-      </Card>
+      </SettingsGroup>
 
-      <Card title="门槛与配额">
+      <SettingsGroup icon="check" title="门槛与配额">
         <Row label="需要粉丝牌才能换音色" hint="房管和主播不受限制">
           <Switch value={p.requireMedal} onChange={(v) => set('requireMedal', v)} />
         </Row>
@@ -978,7 +970,7 @@ export default function VoicesPage({ config, patch, notify }: Props) {
             options={[3, 5, 6, 8, 10].map((n) => ({ value: String(n), label: `${n} 个` }))}
           />
         </div>
-      </Card>
+      </SettingsGroup>
     </div>
   )
 }

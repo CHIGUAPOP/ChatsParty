@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, AppInfo, UpdateCheckResult } from '../lib/api'
-import { Button, Card, Chip, Row, Switch } from '../components/ui'
+import { Button, Chip, Row, SettingsGroup, Switch } from '../components/ui'
 import appIcon from '../assets/icon.png'
 
 const REPO_URL = 'https://github.com/CHIGUAPOP/ChatsParty'
@@ -89,104 +89,112 @@ export default function AboutPage({ config, patch, notify }: Props) {
         </div>
       </div>
 
-      <Card title="版本与更新" desc="只比对 GitHub 上最新的 Release 标签，确认有新版本后自己去下载页拿新的 exe。">
-        <Row label="当前版本">
-          <span className="mono">v{info?.version || '—'}</span>
-        </Row>
-        <div className="divider" />
-        <Row label="打开软件时自动检查" hint="整个启动过程只查一次；连不上就算了，不会反复重试">
-          <Switch value={auto} onChange={(v) => patch({ general: { autoCheckUpdate: v } })} />
-        </Row>
-        <div className="divider" />
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          <Button variant="tonal" small onClick={check} disabled={checking} icon="refresh">
-            {checking ? '检查中…' : '检查更新'}
-          </Button>
-          <span className="row__hint" style={{ flex: 1, minWidth: 0 }}>
-            {statusText()}
-          </span>
-        </div>
-
-        {result?.ok && result.hasUpdate && (
-          <>
-            <div className="divider" />
-            <div className="tip tip--warn">
-              新版本 v{result.latest} 已经在 GitHub 上发布了，当前用的是 v{result.current}。
-              便携版不会自己替换程序文件，需要手动下载新的 exe。
-            </div>
-            <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
-              <Button small onClick={() => openExternal(result.url || REPO_URL)} icon="download">
-                去下载 v{result.latest}
-              </Button>
-              <Button
-                variant="text"
-                small
-                onClick={async () => {
-                  await patch({ general: { skipUpdateVersion: String(result.latest) } })
-                  notify(`v${result.latest} 不再提醒`)
-                }}
-              >
-                这个版本先不提醒
-              </Button>
-            </div>
-            {result.notes ? <pre className="about-notes">{result.notes}</pre> : null}
-          </>
-        )}
-      </Card>
-
-      <Card title="新手引导" desc="第一次打开时会自动走一遍：B站登录、语音怎么出声、填直播间号。">
-        <Row label="重新看一遍引导" hint="任何时候都能重来，跳过或走完都不会改你已有的设置">
-          <Button
-            variant="tonal"
-            small
-            onClick={async () => {
-              await patch({ general: { onboardingSeen: false } })
-              notify('引导已经重新打开了')
-            }}
-          >
-            重新打开
-          </Button>
-        </Row>
-      </Card>
-
-      <Card title="项目" desc="源码、更新记录和问题反馈都在 GitHub 上。">
-        <div className="about-link">
-          <span className="about-link__url" title={REPO_URL}>
-            github.com/{REPO_LABEL}
-          </span>
-          <span className="about-link__actions">
-            <Button small variant="tonal" icon="link" onClick={() => openExternal(REPO_URL)}>
-              打开项目页
+      <div className="page-cols">
+        <SettingsGroup
+          icon="download"
+          title="版本与更新"
+          desc="只比对 GitHub 上最新的 Release 标签，确认有新版本后自己去下载页拿新的 exe。"
+        >
+          <Row label="当前版本">
+            <span className="mono">v{info?.version || '—'}</span>
+          </Row>
+          <Row label="打开软件时自动检查" hint="整个启动过程只查一次；连不上就算了，不会反复重试">
+            <Switch value={auto} onChange={(v) => patch({ general: { autoCheckUpdate: v } })} />
+          </Row>
+          <div className="row" style={{ flexWrap: 'wrap', marginTop: 14 }}>
+            <Button variant="tonal" small onClick={check} disabled={checking} icon="refresh">
+              {checking ? '检查中…' : '检查更新'}
             </Button>
-            <Button small variant="text" onClick={() => copy(REPO_URL)}>
-              复制链接
+            <span className="row__hint" style={{ flex: 1, minWidth: 0 }}>
+              {statusText()}
+            </span>
+          </div>
+
+          {result?.ok && result.hasUpdate && (
+            <>
+              <div className="divider" />
+              <div className="tip tip--warn">
+                新版本 v{result.latest} 已经在 GitHub 上发布了，当前用的是 v{result.current}。
+                便携版不会自己替换程序文件，需要手动下载新的 exe。
+              </div>
+              <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+                <Button small onClick={() => openExternal(result.url || REPO_URL)} icon="download">
+                  去下载 v{result.latest}
+                </Button>
+                <Button
+                  variant="text"
+                  small
+                  onClick={async () => {
+                    await patch({ general: { skipUpdateVersion: String(result.latest) } })
+                    notify(`v${result.latest} 不再提醒`)
+                  }}
+                >
+                  这个版本先不提醒
+                </Button>
+              </div>
+              {result.notes ? <pre className="about-notes">{result.notes}</pre> : null}
+            </>
+          )}
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="layers"
+          title="新手引导"
+          desc="第一次打开时会自动走一遍：B站登录、语音怎么出声、填直播间号。"
+        >
+          <Row label="重新看一遍引导" hint="任何时候都能重来，跳过或走完都不会改你已有的设置">
+            <Button
+              variant="tonal"
+              small
+              onClick={async () => {
+                await patch({ general: { onboardingSeen: false } })
+                notify('引导已经重新打开了')
+              }}
+            >
+              重新打开
             </Button>
-          </span>
-        </div>
-        <p className="about-note">点「打开项目页」会用系统默认浏览器打开 {REPO_URL}</p>
-      </Card>
+          </Row>
+        </SettingsGroup>
 
-      <Card title="运行环境" desc="反馈问题时把这一段一起贴出来，能省一轮来回。">
-        <Row label="Electron">{info?.electron || '—'}</Row>
-        <Row label="Chromium">{info?.chrome || '—'}</Row>
-        <Row label="Node.js">{info?.node || '—'}</Row>
-        <Row label="平台">{info?.platform || '—'}</Row>
-        <Row label="构建" hint="源码运行时不会自动检查更新">
-          {devMode ? '源码运行（未打包）' : '打包发布版'}
-        </Row>
-      </Card>
+        <SettingsGroup icon="link" title="项目" desc="源码、更新记录和问题反馈都在 GitHub 上。">
+          <div className="about-link">
+            <span className="about-link__url" title={REPO_URL}>
+              github.com/{REPO_LABEL}
+            </span>
+            <span className="about-link__actions">
+              <Button small variant="tonal" icon="link" onClick={() => openExternal(REPO_URL)}>
+                打开项目页
+              </Button>
+              <Button small variant="text" onClick={() => copy(REPO_URL)}>
+                复制链接
+              </Button>
+            </span>
+          </div>
+          <p className="about-note">点「打开项目页」会用系统默认浏览器打开 {REPO_URL}</p>
+        </SettingsGroup>
 
-      <Card title="许可与致谢">
-        <Row label="开源许可" hint="可自由使用、修改与分发，需保留版权声明">
-          MIT License
-        </Row>
-        <Row label="开发" hint="本项目由 AI 辅助完成">
-          Hy4 preview 与 DeepSeek V4.1 Flash
-        </Row>
-        <Row label="界面" hint="设计语言与动效令牌">
-          Material 3 / Material 3 Expressive / Material 2
-        </Row>
-      </Card>
+        <SettingsGroup icon="desktop" title="运行环境" desc="反馈问题时把这一段一起贴出来，能省一轮来回。">
+          <Row label="Electron">{info?.electron || '—'}</Row>
+          <Row label="Chromium">{info?.chrome || '—'}</Row>
+          <Row label="Node.js">{info?.node || '—'}</Row>
+          <Row label="平台">{info?.platform || '—'}</Row>
+          <Row label="构建" hint="源码运行时不会自动检查更新">
+            {devMode ? '源码运行（未打包）' : '打包发布版'}
+          </Row>
+        </SettingsGroup>
+
+        <SettingsGroup icon="check" title="许可与致谢">
+          <Row label="开源许可" hint="可自由使用、修改与分发，需保留版权声明">
+            MIT License
+          </Row>
+          <Row label="开发" hint="本项目由 AI 辅助完成">
+            Hy4 preview 与 DeepSeek V4.1 Flash
+          </Row>
+          <Row label="界面" hint="设计语言与动效令牌">
+            Material 3 / Material 3 Expressive / Material 2
+          </Row>
+        </SettingsGroup>
+      </div>
     </div>
   )
 }

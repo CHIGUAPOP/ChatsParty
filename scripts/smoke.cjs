@@ -119,6 +119,7 @@ async function main() {
   checkCsp()
   checkMusicOverlay()
   checkOverlayLayout()
+  checkM3eLayer()
   await checkEmoticons()
   checkStoreMerge()
   checkCommands()
@@ -1198,6 +1199,9 @@ async function testVoices() {
   console.log('\n[20] 网易云点歌')
   await testNetease()
 
+  console.log('\n[20e] 账号歌单（方案 A）')
+  testAccountPlaylist()
+
   console.log('\n[20b] 点歌链路修复')
   checkMusicFixes()
 
@@ -1862,7 +1866,7 @@ function testViewers() {
   ok('左右两栏的样式在', /\.danmaku-main \{/.test(css) && /\.danmaku-side \{/.test(css))
   ok('右侧卡片/礼物历史/控制台的样式都在', /\.side-card \{/.test(css) && /\.plist__row \{/.test(css) && /\.mconsole__ctrl \{/.test(css))
   // 右侧栏要能并排、窄了不能被压成一条缝
-  ok('右侧栏宽度固定、左栏自动伸缩', /flex: 0 0 320px;/.test(css) && /\.danmaku-main \{[\s\S]{0,120}?flex: 1 1 auto;/.test(css))
+  ok('右侧栏宽度固定、左栏自动伸缩', /flex: 0 0 360px;/.test(css) && /\.danmaku-main \{[\s\S]{0,120}?flex: 1 1 auto;/.test(css))
   // 三块的高度不是均分的：观众榜要一直扫，拿两份；付费历史拿一份
   ok(
     '观众榜比付费历史高一档',
@@ -3089,8 +3093,8 @@ async function testNetease() {
       return { status: 200, ok: true, text, buffer: Buffer.from(text) }
     }
     try {
-      // 用不同的搜索词区分两次调用：搜索请求里不含各自的关键词（关键词是加密的），
-      // 所以这里按顺序返回：第一次搜索、第二次取链接
+      // 按顺序返回：第一次搜索、第二次取链接（明文通道的请求体里其实带着关键词，
+      // 但用计数更省事，也不怕以后再换通道）
       let call = 0
       netMod.httpRequest = async (url, opts) => {
         call++
@@ -3118,12 +3122,13 @@ async function testNetease() {
       ok('没有音质的不算可播', songs[1].playable === false, JSON.stringify(songs[1]))
       ok('封面地址带出来', songs[0].picUrl === 'http://p/1.jpg')
 
-      ok('请求打在转发通道上', seen.url === 'https://music.163.com/api/linux/forward', seen.url)
+      ok('搜索走明文接口（转发通道已 502）', seen.url === 'https://music.163.com/api/cloudsearch/pc', seen.url)
       ok('默认用匿名 cookie', /os=pc/.test(seen.cookie || ''), seen.cookie)
 
       const audio = await NCM.songUrl(11, { br: 320000 })
       ok('播放链接取到', audio.url === 'http://m701.music.126.net/a.mp3')
       ok('有效期带出来', audio.expiresIn === 1200)
+      ok('匿名取链也走明文接口', seen.url === 'https://music.163.com/api/song/enhance/player/url', seen.url)
 
       // 取不到链接要给能照着做的提示，而不是一句 null
       netMod.httpRequest = async () => ({ status: 200, ok: true, text: JSON.stringify({ code: 200, data: [{ id: 11, url: null }] }), buffer: Buffer.from('') })
@@ -3169,6 +3174,8 @@ async function testNetease() {
     ok('默认有队列上限', DEFAULTS.music?.maxQueue > 0, String(DEFAULTS.music?.maxQueue))
     ok('默认按人节流', DEFAULTS.music?.perUserCooldownMs > 0, String(DEFAULTS.music?.perUserCooldownMs))
     ok('默认不填 cookie 也能用', DEFAULTS.music?.cookie === '')
+    ok('默认不记住任何歌单', DEFAULTS.music?.playlist?.lastId === 0 && DEFAULTS.music?.playlist?.lastName === '')
+    ok('整单入队有自己独立的上限（默认 50）', DEFAULTS.music?.playlist?.maxEnqueue === 50, String(DEFAULTS.music?.playlist?.maxEnqueue))
   }
 
   // 6) 通道选择 —— 会员身份只有在 weapi 上才会生效，选错就等于白填 Cookie
@@ -3184,6 +3191,26 @@ async function testNetease() {
     ok('用户自带 os 不覆盖', /os=uwp/.test(NCM.cookieFor('MUSIC_U=a; os=uwp')), NCM.cookieFor('MUSIC_U=a; os=uwp'))
     ok('用户自带 NMTID 不重复', (NCM.cookieFor('MUSIC_U=a; NMTID=x').match(/NMTID=/g) || []).length === 1)
     ok('没 Cookie 时用匿名串', !/MUSIC_U/.test(NCM.cookieFor('')), NCM.cookieFor(''))
+
+    // 歌单接口一律 weapi：转发通道（linuxapi）实测整条 502，而 weapi 的歌单接口匿名也照常可用
+    ok('歌单列表没 Cookie 也走 weapi', NCM.useWeapiFor('/api/user/playlist', '') === true)
+    ok('歌单详情同理', NCM.useWeapiFor('/api/v6/playlist/detail', '') === true)
+    // 搜索 / 歌词**不能**跟着换：weapi 的搜索会返回假数据（搜「晴天」给「红尘情歌」），
+    // 转发通道已经 502，现在主力是明文接口 —— 但同样不能拿假数据去顶
+    ok('搜索即使登录态也不换通道', NCM.useWeapiFor('/api/cloudsearch/pc', 'MUSIC_U=abc') === false)
+    ok('歌词同理', NCM.useWeapiFor('/api/song/lyric', 'MUSIC_U=abc') === false)
+    ok('取链接仍然只在登录态走 weapi', NCM.useWeapiFor('/api/song/enhance/player/url', 'MUSIC_U=abc') === true)
+
+    // 通道顺序：明文优先，转发通道（已 502）只当兜底；搜索永不 weapi；登录取链必须 weapi 优先
+    ok('搜索：明文 → 转发通道', NCM.channelsFor('/api/cloudsearch/pc', '').join(',') === 'plain,linux')
+    ok('歌词：明文 → weapi → 转发通道', NCM.channelsFor('/api/song/lyric', '').join(',') === 'plain,weapi,linux')
+    ok('详情同理', NCM.channelsFor('/api/v3/song/detail', 'MUSIC_U=abc').join(',') === 'plain,weapi,linux')
+    ok('匿名取链：明文优先', NCM.channelsFor('/api/song/enhance/player/url', '').join(',') === 'plain,weapi,linux')
+    ok('登录取链：weapi 优先（会员身份）', NCM.channelsFor('/api/song/enhance/player/url', 'MUSIC_U=abc').join(',') === 'weapi,plain,linux')
+    ok(
+      '歌单只有 weapi 一条路',
+      NCM.channelsFor('/api/user/playlist', '').join(',') === 'weapi' && NCM.channelsFor('/api/v6/playlist/detail', '').join(',') === 'weapi',
+    )
   }
 
   // 7) weapi 加密产物的形状
@@ -3217,17 +3244,17 @@ async function testNetease() {
       ok('取链接走 weapi', seen.url === 'https://music.163.com/weapi/song/enhance/player/url', seen.url)
       ok('取链接带着 MUSIC_U', /MUSIC_U=abc/.test(seen.cookie || ''), seen.cookie)
 
-      // 8.1b 反过来：搜索即使在登录态也留在转发通道 —— weapi 的搜索会返回假数据
+      // 8.1b 反过来：搜索即使在登录态也走明文 —— weapi 的搜索会返回假数据
       seen = null
       await NCM.searchMusic('晴天', { cookie: 'MUSIC_U=abc' })
-      ok('搜索即使登录态也不走 weapi', seen.url === 'https://music.163.com/api/linux/forward', seen.url)
+      ok('搜索即使登录态也不走 weapi', seen.url === 'https://music.163.com/api/cloudsearch/pc', seen.url)
       ok('匿名搜索不走 weapi', NCM.channelFor('') === 'linux')
 
       // 8.1c 登录态下不再拿匿名权限否定歌曲，否则会员歌照样点不了
       const batched = await NCM.searchMusic('晴天', { cookie: 'MUSIC_U=abc' })
       ok('会员歌在登录态下算可播', batched.every((s) => s.playable === true), JSON.stringify(batched.map((s) => s.playable)))
 
-      // 8.2 weapi 被风控（空响应）要能退回匿名转发，别把点歌整体打死
+      // 8.2 weapi 被风控（空响应）要能一路退到明文、再退到转发通道，别把点歌整体打死
       const hits = []
       netMod.httpRequest = async (url) => {
         hits.push(url)
@@ -3237,8 +3264,41 @@ async function testNetease() {
         return { status: 200, ok: true, text, buffer: Buffer.from(text) }
       }
       const audio2 = await NCM.songUrl(11, { cookie: 'MUSIC_U=abc' })
-      ok('weapi 空响应会退回转发通道', hits.length === 2 && hits[1].includes('/linux/forward'), hits.join(' | '))
+      ok(
+        '登录取链：weapi 空响应 → 明文 → 转发通道',
+        hits.length === 3 && hits[1].startsWith('https://music.163.com/api/song/enhance/player/url') && hits[2].includes('/linux/forward'),
+        hits.join(' | '),
+      )
       ok('退回之后仍拿得到链接', audio2.url === 'http://m/a.mp3')
+
+      // 8.2b 明文通道自己挂掉时也要能退：搜索退转发通道，歌词退 weapi
+      {
+        const seq = []
+        netMod.httpRequest = async (url) => {
+          const u = String(url)
+          seq.push(u)
+          if (u.includes('/linux/forward')) return { status: 200, ok: true, text: JSON.stringify(anonSong), buffer: Buffer.from('') }
+          return { status: 502, ok: false, text: '<html>502 Bad Gateway</html>', buffer: Buffer.from('') }
+        }
+        const viaForward = await NCM.searchMusic('晴天', { limit: 2 })
+        ok(
+          '明文搜索挂掉会退到转发通道',
+          viaForward.length === 1 && seq.length === 2 && seq[1].includes('/linux/forward'),
+          seq.join(' | '),
+        )
+
+        const seq2 = []
+        netMod.httpRequest = async (url) => {
+          const u = String(url)
+          seq2.push(u)
+          if (u.includes('/weapi/song/lyric')) {
+            return { status: 200, ok: true, text: JSON.stringify({ code: 200, lrc: { lyric: '[00:01.00]测试' } }), buffer: Buffer.from('') }
+          }
+          return { status: 502, ok: false, text: '', buffer: Buffer.from('') }
+        }
+        const lrc = await NCM.lyric(11)
+        ok('明文歌词挂掉会退到 weapi', lrc.lrc.length === 1 && seq2.length === 2 && seq2[1].includes('/weapi/song/lyric'), seq2.join(' | '))
+      }
 
       // 8.3 会员过期/换设备时通常只是掉档位，自动降一级比直接报错强
       let n = 0
@@ -3268,6 +3328,7 @@ async function testNetease() {
       const acc = await NCM.accountInfo({ cookie: 'MUSIC_U=abc' })
       ok('读出登录昵称', acc.loggedIn === true && acc.nickname === '小明', JSON.stringify(acc))
       ok('识别出会员', acc.vip === true)
+      ok('带出 uid（查自己的歌单要靠它）', acc.userId === 1, JSON.stringify(acc))
       netMod.httpRequest = async () => ({
         status: 200,
         ok: true,
@@ -3281,6 +3342,167 @@ async function testNetease() {
       netMod.httpRequest = real
     }
   }
+
+  // 9) 账号歌单（方案 A）：自己的歌单进队列，仍然走 web 接口，不驱动本地客户端
+  {
+    const netMod = require('../electron/lib/net.cjs')
+    const real = netMod.httpRequest
+    const hits = []
+    try {
+      netMod.httpRequest = async (url) => {
+        const u = String(url)
+        hits.push(u)
+        let text
+        if (u.includes('/weapi/user/playlist')) {
+          text = JSON.stringify({
+            code: 200,
+            playlist: [
+              { id: 2238829678, name: '小明喜欢的音乐', trackCount: 80, specialType: 5, privacy: 0, userId: 7, coverImgUrl: 'http://c/1.jpg', updateTime: 1700000000000 },
+              { id: 0, name: '脏数据', trackCount: 0 },
+            ],
+          })
+        } else if (u.includes('/weapi/v6/playlist/detail')) {
+          text = JSON.stringify({
+            code: 200,
+            playlist: {
+              id: 2238829678,
+              name: '小明喜欢的音乐',
+              trackCount: 2,
+              trackIds: [{ id: 11 }, { id: 12 }, { id: 13 }],
+              tracks: [
+                { id: 11, name: '晴天', artists: [{ name: '周杰伦' }], album: { name: '叶惠美', picUrl: 'http://p/1.jpg' }, duration: 269000, fee: 8 },
+                { id: 12, name: '灰色歌', artists: [{ name: '某人' }], album: { name: 'x' }, duration: 1000, fee: 1 },
+              ],
+            },
+            // 权限在顶层、按 id 对应 —— 曲目对象里没有 privilege
+            privileges: [{ id: 11, pl: 320000 }, { id: 12, pl: 0 }],
+          })
+        } else {
+          text = JSON.stringify({ code: 404, message: '歌单不存在' })
+        }
+        return { status: 200, ok: true, text, buffer: Buffer.from(text) }
+      }
+
+      const pls = await NCM.userPlaylists(7, { limit: 5 })
+      ok('歌单列表走 weapi', hits[0] === 'https://music.163.com/weapi/user/playlist', hits[0])
+      ok('歌单整理成界面要的形状', pls.length === 1 && pls[0].name === '小明喜欢的音乐' && pls[0].trackCount === 80, JSON.stringify(pls))
+      ok('「我喜欢的音乐」认得出来（specialType 5）', pls[0].specialType === 5)
+      ok('没有 id 的脏数据被丢掉', pls.every((p) => p.id > 0))
+      ok('uid 为 0 时连请求都不发', (await NCM.userPlaylists(0)).length === 0 && hits.length === 1, hits.join(' | '))
+
+      const d = await NCM.playlistTracks(2238829678, { limit: 100 })
+      ok('曲目走 v6 详情', hits[1] === 'https://music.163.com/weapi/v6/playlist/detail', hits[1])
+      ok('权限按 id 从顶层 privileges 合并', d.tracks[0].playable === true && d.tracks[1].playable === false, JSON.stringify(d.tracks.map((t) => t.playable)))
+      ok('曲目整理成和搜索一样的形状', d.tracks[0].name === '晴天' && d.tracks[0].artists === '周杰伦' && d.tracks[0].durationText === '4:29', JSON.stringify(d.tracks[0]))
+      ok('歌单真实曲目数按 trackIds 算', d.total === 3 && d.trackCount === 2, `${d.total}/${d.trackCount}`)
+      ok('id 为 0 时直接给空', (await NCM.playlistTracks(0)).tracks.length === 0 && hits.length === 2, hits.join(' | '))
+
+      // 平台自己给了原因（实测 code=404「歌单不存在」）就原样带到界面上，别只剩一个 code。
+      // weapi 的请求体是加密的，桩看不出「查的是哪个歌单」，所以这一条单独换桩
+      netMod.httpRequest = async () => ({
+        status: 200,
+        ok: true,
+        text: JSON.stringify({ code: 404, message: '歌单不存在' }),
+        buffer: Buffer.from(''),
+      })
+      await NCM.playlistTracks(999).then(
+        () => ok('不存在的歌单要报错', false),
+        (e) => ok('不存在的歌单说平台给的原因', /歌单不存在/.test(e.message), e.message),
+      )
+
+      // 歌单接口不回落：weapi 挂了就是挂了，再撞一次转发通道只会把真因盖掉
+      hits.length = 0
+      netMod.httpRequest = async (url) => {
+        hits.push(String(url))
+        return { status: 502, ok: false, text: '', buffer: Buffer.from('') }
+      }
+      await NCM.playlistTracks(2238829678).then(
+        () => ok('歌单接口失败要报错', false),
+        () => ok('歌单接口失败时不回落转发通道', hits.length === 1 && !hits[0].includes('/linux/forward'), hits.join(' | ')),
+      )
+    } finally {
+      netMod.httpRequest = real
+    }
+  }
+}
+
+/**
+ * [20e] 账号歌单（方案 A）。
+ *
+ * 主播要的是「放我自己的歌单，同时观众还能点歌」，而且**不驱动本地网易云客户端**：
+ * 歌仍然走 web 接口取音频，进的是现有那条队列，歌词 / OBS / 追播全不受影响。
+ *
+ * 这段守的是几件容易悄悄坏掉的事：
+ *  ① 观众点的必须插在歌单前面 —— 否则点一首歌要等几十首播完，等于点歌功能没了；
+ *  ② 歌单条目**不占观众的名额**，也不该在 OBS 待播列表里刷屏；
+ *  ③ 三个 IPC 名字在主进程 / preload / 渲染层三处必须一致（写错一处就是「点了没反应」）。
+ */
+function testAccountPlaylist() {
+  const root = path.join(__dirname, '..')
+  const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
+  const main = read('electron/main.cjs')
+  const preload = read('electron/preload.cjs')
+  const apiTs = read('src/lib/api.ts')
+  const page = read('src/pages/MusicPage.tsx')
+  const widget = read('src/components/MusicWidget.tsx')
+  const overlay = read('overlay/index.html')
+
+  // ---- 主进程：三个口 + 规则 ----
+  ok(
+    '歌单列表 / 曲目 / 整单入队三个口都在',
+    /ipcMain\.handle\('music:playlists'/.test(main) &&
+      /ipcMain\.handle\('music:playlistTracks'/.test(main) &&
+      /ipcMain\.handle\('music:enqueuePlaylist'/.test(main),
+  )
+  ok('没登录不给查，并说清要先登录', /reason: 'no-login'/.test(main) && /先登录网易云/.test(main))
+  ok('整单入队走 playlist 这个来源', /musicEnqueue\([\s\S]{0,80}?\{ source: 'playlist', defer: true \}\)/.test(main))
+  ok('整单入队条数跟着歌单自己的上限走', /Number\(m\.playlist\?\.maxEnqueue\) \|\| 50/.test(main))
+  ok('playNow 立刻换到歌单第一首', /if \(opts\?\.playNow\)[\s\S]{0,160}?musicAdvance\(\)/.test(main))
+  ok('记住上次放的歌单', /playlist: \{ lastId: d\.id, lastName: d\.name \}/.test(main))
+
+  // ---- 队列规则 ----
+  ok('来源只认三种，老数据当观众点的', /function itemSource[\s\S]{0,240}?s === 'playlist' \|\| s === 'self' \? s : 'request'/.test(main))
+  ok('歌单条目不占观众名额', /musicQueue\.length - playlistCount >= max/.test(main))
+  ok('歌单满了说的是歌单自己的原因', /reason: 'playlist-full'/.test(main))
+  ok('观众 / 主播点的插到第一首歌单条目之前', /findIndex\(\(it\) => itemSource\(it\) === 'playlist'\)[\s\S]{0,160}?musicQueue\.splice\(at, 0, item\)/.test(main))
+  ok('position 用真实索引（插队后不再是队列长度）', /position: musicQueue\.indexOf\(item\) \+ 1/.test(main))
+  ok('界面上点的歌标成 self（同一套上限，但不播报）', /music:enqueue',[\s\S]{0,120}?source: 'self'/.test(main))
+  ok('弹幕点歌不带来源（默认就是观众点的）', /musicEnqueue\(pick, name\)/.test(main))
+
+  // ---- preload / 渲染层接线 ----
+  ok(
+    '预加载层三个口的名字和主进程一致',
+    /playlists: \(\) => ipcRenderer\.invoke\('music:playlists'\)/.test(preload) &&
+      /playlistTracks: \(id, limit\) => ipcRenderer\.invoke\('music:playlistTracks', id, limit\)/.test(preload) &&
+      /enqueuePlaylist: \(id, opts\) => ipcRenderer\.invoke\('music:enqueuePlaylist', id, opts\)/.test(preload),
+  )
+  ok(
+    '渲染层类型里有歌单与来源',
+    /export interface MusicPlaylist \{/.test(apiTs) &&
+      /export interface MusicPlaylistDetail \{/.test(apiTs) &&
+      /source\?: 'request' \| 'self' \| 'playlist'/.test(apiTs),
+  )
+  ok('账号带 uid（查自己的歌单要靠它）', /userId\?: number/.test(apiTs))
+
+  // ---- 界面 ----
+  ok('点歌页有「我的歌单」这张卡片', /title="我的歌单"/.test(page))
+  ok('能看曲目 / 加入队列 / 立刻播放', /openPlaylist\(p\)/.test(page) && /playPlaylist\(p, false\)/.test(page) && /playPlaylist\(p, true\)/.test(page))
+  ok('打开页面自动拉一次歌单', /React\.useEffect\(\(\) => \{\s*loadPlaylists\(\)/.test(page))
+  ok('再点一次同一个歌单 = 收起（另有收起按钮）', /plDetail\?\.id === p\.id[\s\S]{0,200}?setPlDetail\(null\)/.test(page) && /closePlaylist/.test(page))
+  ok('整单一次拉回、本地翻页（接口偏移参数不生效）', /api\.music\.playlistTracks\(p\.id, PL_FETCH\)/.test(page) && /plTracks\.slice\(/.test(page))
+  ok('有上一页 / 下一页', /上一页/.test(page) && /下一页/.test(page) && /plPageCount > 1/.test(page))
+  ok('整单入队支持随机播放（先拉整单再洗牌）', /shuffleInPlace/.test(main) && /opts\?\.shuffle \? 500 : cap/.test(main))
+  ok('整单入队不逐条抢着开播（否则 playNow 会跳过第一首）', /defer: true/.test(main) && /opts\.defer/.test(main))
+  ok('歌单行有随机播放按钮', /playPlaylist\(p, true, true\)/.test(page) && /随机播放/.test(page))
+  ok('渲染层类型认 shuffle', /shuffle\?: boolean/.test(apiTs))
+  ok('歌单条目在界面上标成「歌单「X」」而不是「谁点的」', /it\.source === 'playlist' \? ` · 歌单「\$\{it\.requester\}」`/.test(page))
+  ok('正在播放也分得清是歌单还是观众点的', /cur\.source === 'playlist' \? `来自歌单「\$\{cur\.requester \|\| '歌单'\}」`/.test(page))
+
+  // ---- OBS / 浮窗：待播列表别被歌单塞满 ----
+  ok('预览组件把歌单条目过滤掉', /filter\(\(it\) => it\.source !== 'playlist'\)/.test(widget))
+  ok('叠加层也过滤（两边走样就是 OBS 里另一个样）', /filter\(\(it\) => it\.source !== 'playlist'\)/.test(overlay))
+  ok('待播计数按过滤后的条数算', /待播 \{all\.length\} 首/.test(widget) && /'待播 ' \+ all\.length \+ ' 首'/.test(overlay))
+  ok('歌单条目不加「点的」', /it\.source === 'playlist' \? it\.requester/.test(widget) && /it\.source === 'playlist' \? it\.requester/.test(overlay))
 }
 
 /* ------------------------- 跳过播报状态机 ------------------------- */
@@ -4493,7 +4715,10 @@ function testVideoQueue() {
   )
 
   // ---- 同一条队列 ----
-  ok('视频和歌排在同一条队列里（kind 区分）', /kind: 'video'/.test(main) && /musicQueue\.push\(\{[\s\S]{0,80}?kind: 'song'/.test(main))
+  ok(
+    '视频和歌排在同一条队列里（kind 区分）',
+    /kind: 'video'/.test(main) && /kind: 'song'/.test(main) && /musicQueue\.(push|splice)\(/.test(main),
+  )
   ok('视频的 UP 主占「歌手」那一栏', /artists: song\.up \? `UP：\$\{song\.up\}`/.test(main))
   ok('弹幕里发 BV 号走视频那条路，不拿去搜歌名', /const bvid = BVIDEO\.parseBvid\(kw\)[\s\S]{0,120}?handleVideoRequest/.test(main))
   ok('视频有 cid / 总秒数（播放器靠它计时推进）', /cid: Number\(song\.cid\)/.test(main) && /duration: Number\(song\.duration\)/.test(main))
@@ -4663,7 +4888,11 @@ function testVideoQueue() {
     '滚动容器预留滚动条槽位（滚动条出没不许改变内容宽 = 视频卡反复变形抖动）',
     /\.content\s*\{[^}]*?scrollbar-gutter:\s*stable/.test(css) &&
       /\.danmaku-side\s*\{[^}]*?scrollbar-gutter:\s*stable/.test(css) &&
-      /\.float-body--music\s*\{[^}]*?scrollbar-gutter:\s*stable/.test(css),
+      // 音乐浮窗换成了「外层根本不出滚动条」：槽位会在右边白占 10px，
+      // 卡片四边留白就不等宽（用户实测报过）。外层 overflow:hidden 同样断掉宽度反馈，
+      // 而且断得更彻底 —— 滚动条不会出现，内容宽不会变。
+      /\.float-body--music\s*\{[^}]*?overflow:\s*hidden/.test(css) &&
+      !/\.float-body--music\s*\{[^}]*?scrollbar-gutter:\s*stable/.test(css),
   )
   ok(
     '侧栏视频卡不许负 margin（iframe 时代的 margin:-8px 遗留会把 stretch 宽撑到 310+16=326，横向溢出成环）',
@@ -4699,6 +4928,43 @@ function testVideoQueue() {
   ok('点歌页能粘 BV 号/链接手动加', /api\.music\.videoInfo/.test(page) && /加入队列/.test(page))
   ok('队列里视频条目有标记，跟歌分得开', /it\.kind === 'video' && <Chip/.test(page))
   ok('渲染层接口齐（查信息 + 入队）', /videoInfo/.test(preload) && /enqueueVideo/.test(preload) && /music:enqueueVideo/.test(main))
+}
+
+
+/**
+ * M3E 重排层：这一层就是「设置不再散、列表行不再挤」的全部实现。
+ *
+ * 它没有任何功能，全是密度与排布 —— 所以不会有别的测试替你盯它：
+ * 哪天有人把分组卡改回一堆小卡片、或者把行高调回去，类型检查和别的断言
+ * 一个字都不会说，只有这一组会红。
+ */
+function checkM3eLayer() {
+  console.log('\n[27] M3E 重排层')
+  const root = path.join(__dirname, '..')
+  const read = (p) => (fs.existsSync(path.join(root, p)) ? fs.readFileSync(path.join(root, p), 'utf8') : '')
+  const css = read('src/styles.css')
+  const ui = read('src/components/ui.tsx')
+  const page = (n) => read(`src/pages/${n}.tsx`)
+
+  ok('样式表里有这一层', /M3 Expressive 重排层/.test(css))
+  ok('设置行有最小高度（行太挤的根子）', /--cp-row-h: 60px/.test(css) && /\.row--setting \{[\s\S]{0,120}?min-height: var\(--cp-row-h\)/.test(css))
+  ok('设置行之间有发丝线', /\.row--setting \+ \.row--setting \{[\s\S]{0,120}?border-top/.test(css))
+  ok('设置页两列流式', /\.page-cols \{[\s\S]{0,80}?columns: 2/.test(css))
+  ok('卡片窄了操作区换行、地址行跟着卡片宽度折', /@container \(max-width: 560px\)/.test(css) && /\.panel-src \{[\s\S]{0,80}?container-type: inline-size/.test(css))
+  ok('Row 组件带设置行语义', /row row--between row--setting/.test(ui))
+  ok('有 SettingsGroup 组件且带图标位', /export function SettingsGroup\(/.test(ui) && /sgroup__icon/.test(ui) && /\.sgroup__icon \{/.test(css))
+
+  const GROUPED = ['ConnectPage', 'MusicPage', 'VoicePage', 'VoicesPage', 'AppearancePage', 'OverlayPage', 'AboutPage']
+  const missing = GROUPED.filter((n) => !/<SettingsGroup/.test(page(n)))
+  ok('七个设置页都用上了分组卡', missing.length === 0, missing.join(','))
+
+  ok('点歌页是左搜歌右队列', /music-cols__main/.test(page('MusicPage')) && /\.music-cols \{/.test(css))
+  ok('弹幕行高给足', /\.danmaku-item \{[\s\S]{0,160}?min-height: var\(--cp-list-row-h\)/.test(css))
+  ok('右侧栏加宽到 360', /\.danmaku-side \{[\s\S]*?flex: 0 0 360px/.test(css))
+  {
+    const m = /\.side-card--paid \{[\s\S]{0,120}?min-height: (\d+)px;/.exec(css)
+    ok('右侧栏三块的下限容得下整两行', Boolean(m) && Number(m[1]) >= 160, m && m[1])
+  }
 }
 
 main().catch((e) => {

@@ -1,7 +1,7 @@
 import React from 'react'
 import { AppConfig } from '../lib/api'
 import { PRESET_SEEDS } from '../lib/theme'
-import { Button, Card, Row, SectionTitle, Select, Switch } from '../components/ui'
+import { Button, Row, Select, SettingsGroup, Switch } from '../components/ui'
 
 interface Props {
   config: AppConfig
@@ -30,9 +30,12 @@ export default function AppearancePage({ config, patch, notify }: Props) {
   }
 
   return (
-    <div className="section">
-      <SectionTitle>主题色</SectionTitle>
-      <Card title="种子色" desc="改一个颜色，整套 Material Design 3 配色会实时重新生成。">
+    <div className="section page-cols">
+      <SettingsGroup
+        icon="palette"
+        title="主题色"
+        desc="改一个颜色，整套 Material Design 3 配色会实时重新生成。"
+      >
         <div className="row">
           <input
             className="color-input"
@@ -84,10 +87,10 @@ export default function AppearancePage({ config, patch, notify }: Props) {
             />
           ))}
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>显示</SectionTitle>
-      <Card
+      <SettingsGroup
+        icon="layers"
         title="界面风格"
         desc="两套完整的视觉体系，不只是换个圆角：配色怎么用、阴影多重、按钮什么形状都不一样。浮窗和 OBS 叠加层会一起变。"
       >
@@ -100,36 +103,31 @@ export default function AppearancePage({ config, patch, notify }: Props) {
             { value: 'm2', label: 'Material 2 · 方角、重阴影' },
           ]}
         />
-        <div className="divider" />
-        <div className="row__hint">
+        <div className="row__hint" style={{ marginTop: 10 }}>
           {config.theme?.style === 'm2'
             ? '当前：Material 2 —— 圆角收成 4px，卡片靠阴影分层，按钮是方角实心块。'
             : '当前：Material 3 —— 圆角分档、表面按色调分层，强调色用容器染色表达。'}
         </div>
-      </Card>
-
-      <Card title="深浅色">
-        <Row label="深色模式">
+        <Row label="深色模式" hint="关掉就是浅色；浮窗和叠加层跟着一起变">
           <Switch value={mode === 'dark'} onChange={(v) => patch({ theme: { mode: v ? 'dark' : 'light' } })} />
         </Row>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>窗口</SectionTitle>
-      <Card
-        title="关闭主界面时"
-        desc="弹幕姬要一直挂着收弹幕、念弹幕、放点歌 —— 点×只是把窗口收起来，程序继续在后台跑，托盘区会留一个图标（点它恢复界面，右键里有「退出」）。关掉这项的话，点×就是真的退出。"
+      <SettingsGroup
+        icon="desktop"
+        title="窗口"
+        desc="弹幕姬要一直挂着收弹幕、念弹幕、放点歌 —— 点×只是把窗口收起来，程序继续在后台跑，托盘区会留一个图标（点它恢复界面，右键里有「退出」）。"
       >
-        <Row label="缩到托盘，后台继续运行">
+        <Row label="缩到托盘，后台继续运行" hint="关掉的话，点×就是真的退出">
           <Switch
             value={config.general?.closeToTray !== false}
             onChange={(v) => patch({ general: { closeToTray: v } })}
           />
         </Row>
-        <div className="divider" />
-        <div className="row__hint">
+        <div className="row__hint" style={{ marginTop: 10 }}>
           当前：{config.general?.closeToTray !== false ? '点×缩到托盘' : '点×直接退出'}
         </div>
-      </Card>
+      </SettingsGroup>
     </div>
   )
 }

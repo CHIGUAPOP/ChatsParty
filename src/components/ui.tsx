@@ -1,11 +1,12 @@
 import React from 'react'
+import { createPortal } from 'react-dom'
 import { resolveFace } from '../lib/faces'
 import { openUserSpace, userSpaceUrl } from '../lib/links'
 
 /* --------------------------------- 图标 --------------------------------- */
 
 /** 内部有挖空区域的图标：外框实心 → 内圈挖空 → 内部小块再实心，靠 evenodd 逐层切换 */
-const EVEN_ODD = new Set(['settings', 'chat', 'video'])
+const EVEN_ODD = new Set(['settings', 'chat', 'video', 'info'])
 
 const PATHS: Record<string, string> = {
   // 插头：两枚插脚 + 圆头本体 + 底部一截电线，整体上下各留 1px
@@ -26,6 +27,8 @@ const PATHS: Record<string, string> = {
   refresh: 'M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7Z',
   stop: 'M7 7h10v10H7V7Z',
   play: 'M8 5v14l11-7L8 5Z',
+  shuffle:
+    'M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z',
   // 跳到下一首：两条竖线 + 三角
   skip: 'M6 5h2v14H6V5Zm3 7 9-7v14l-9-7Zm11 0h2v-2h-2v2Zm0 4h2v-2h-2v2Z',
   logout: 'M10 17v-2H5V9h5V7l5 5-5 5Zm2-14h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6v-2h6V5h-6V3Z',
@@ -37,6 +40,8 @@ const PATHS: Record<string, string> = {
   music:
     'M20 3v11.5a3.5 3.5 0 1 1-2-3.16V6.3l-7 1.4v9.3a3.5 3.5 0 1 1-2-3.16V5.7l11-2.2ZM11 9.1l7-1.4v2.1l-7 1.4V9.1Z',
   check: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17Z',
+  // 说明：实心圆 + 挖空的 i（evenodd，和 settings/chat/video 一样靠它出效果）
+  info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
   // 电源：一圈断口 + 中间一竖，用来表示「拉起这个程序」
   power: 'M13 3h-2v10h2V3Zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.21 1.03-4.17 2.62-5.44L6.2 5.15A8.93 8.93 0 0 0 3 12a9 9 0 0 0 18 0c0-2.76-1.24-5.22-3.17-6.83Z',
   // 显示器：代表「本机上装着的一个程序」
@@ -66,6 +71,108 @@ export function Icon({ name, size = 24 }: { name: keyof typeof PATHS | string; s
     <svg className="nav-rail__icon" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
       <path d={d} fillRule={rule} clipRule={rule} />
     </svg>
+  )
+}
+
+/**
+ * 说明气泡：平时只占标题旁边一个 ⓘ，鼠标停上去 / 点一下 / 键盘聚焦才把整段说明弹出来。
+ *
+ * 语音页原来把每个功能的用法整段铺在标题下面 —— 实测 1290 字、1160px 高，比一屏还长。
+ * 现在页面上只留一句短的，完整的挪进这里。
+ *
+ * 气泡用 portal 挂到 body 上再 fixed 定位：分组卡 hover 会抬 3px（transform），
+ * 页面切换动画也在动 transform —— 留在卡片里的话 fixed 会变成相对卡片定位，一算就甩到屏幕外。
+ */
+export function Hint({ text, title }: { text: string; title?: string }) {
+  const [hover, setHover] = React.useState(false)
+  const [pinned, setPinned] = React.useState(false)
+  const [pos, setPos] = React.useState<{ left: number; top: number; width: number } | null>(null)
+  const btn = React.useRef<HTMLButtonElement>(null)
+  const timer = React.useRef<number | null>(null)
+  const id = React.useId()
+  const open = hover || pinned
+
+  const place = React.useCallback(() => {
+    const el = btn.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const width = Math.min(360, Math.max(220, window.innerWidth - 32))
+    const left = Math.max(16, Math.min(r.left - 12, window.innerWidth - width - 16))
+    setPos({ left, top: r.bottom + 8, width })
+  }, [])
+
+  React.useEffect(() => {
+    if (!open) return
+    place()
+    const onDown = (e: MouseEvent) => {
+      if (btn.current && !btn.current.contains(e.target as Node)) setPinned(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setPinned(false)
+      setHover(false)
+    }
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open, place])
+
+  React.useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current)
+    },
+    [],
+  )
+
+  const enter = () => {
+    if (timer.current) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    setHover(true)
+  }
+  const leave = () => {
+    if (timer.current) window.clearTimeout(timer.current)
+    // 留一点余量：鼠标从 ⓘ 往下挪到气泡上的那一拍不该把它关掉
+    timer.current = window.setTimeout(() => {
+      timer.current = null
+      setHover(false)
+    }, 140)
+  }
+
+  if (!text) return null
+  return (
+    <span className="hint">
+      <button
+        ref={btn}
+        type="button"
+        className="hint__btn"
+        aria-label={title ? title + '：说明' : '说明'}
+        aria-describedby={open ? id : undefined}
+        onMouseEnter={enter}
+        onMouseLeave={leave}
+        onFocus={enter}
+        onBlur={leave}
+        onClick={() => setPinned((v) => !v)}
+      >
+        <Icon name="info" size={16} />
+      </button>
+      {open &&
+        pos &&
+        createPortal(
+          <div className="hint__pop" id={id} role="tooltip" style={{ left: pos.left, top: pos.top, width: pos.width }}>
+            {text}
+          </div>,
+          document.body,
+        )}
+    </span>
   )
 }
 
@@ -101,21 +208,78 @@ export function Card({
 export function Row({
   label,
   hint,
+  help,
   children,
 }: {
   label?: string
   hint?: string
+  /** 完整说明：平时不显示，鼠标停在标题上（或点一下标题旁的 ⓘ）才弹出来 */
+  help?: string
   children: React.ReactNode
 }) {
   return (
-    <div className="row row--between">
+    <div className="row row--between row--setting">
       {(label || hint) && (
         <div className="row__text">
-          {label && <div className="row__label">{label}</div>}
+          {label && (
+            <div className="row__label">
+              {label}
+              {help && <Hint text={help} title={label} />}
+            </div>
+          )}
           {hint && <div className="row__hint">{hint}</div>}
         </div>
       )}
       {children}
+    </div>
+  )
+}
+
+/**
+ * 设置分组：一张卡 = 一类设置。
+ *
+ * 以前每个开关各占一张卡、页面还被一堆小标题切开，同一个功能散在两三处；
+ * 现在同类开关收进同一张卡，行与行之间一条发丝线（见 styles.css 的 .row--setting），
+ * 宽窗口下这些卡按两列流式排（.page-cols）。
+ */
+export function SettingsGroup({
+  icon,
+  title,
+  desc,
+  help,
+  actions,
+  children,
+}: {
+  icon?: string
+  title: string
+  desc?: string
+  /** 完整说明：平时不显示，鼠标停在标题上（或点一下标题旁的 ⓘ）才弹出来 */
+  help?: string
+  actions?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <div className="card sgroup">
+      <div className="sgroup__head">
+        {icon && (
+          <span className="sgroup__icon">
+            <Icon name={icon} size={20} />
+          </span>
+        )}
+        <div className="sgroup__text">
+          <h3 className="sgroup__title">
+            {title}
+            {help && <Hint text={help} title={title} />}
+          </h3>
+          {desc && <p className="sgroup__desc">{desc}</p>}
+        </div>
+        {actions && (
+          <div className="row" style={{ gap: 8 }}>
+            {actions}
+          </div>
+        )}
+      </div>
+      <div className="sgroup__rows">{children}</div>
     </div>
   )
 }

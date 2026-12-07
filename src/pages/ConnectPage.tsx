@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, LoginInfo, Diagnostics } from '../lib/api'
-import { Button, Card, Row, SectionTitle, Switch, TextField, Icon, Avatar } from '../components/ui'
+import { Button, Row, SectionTitle, SettingsGroup, Switch, TextField, Avatar } from '../components/ui'
 import LaunchpadCard from '../components/LaunchpadCard'
 
 interface Props {
@@ -114,35 +114,34 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
       <SectionTitle>开播准备</SectionTitle>
       <LaunchpadCard config={config} patch={patch} notify={notify} roomId={String(roomId)} />
 
-      <SectionTitle>直播间</SectionTitle>
-      <Card
-        title="连接直播间"
-        desc="填写直播间号即可接收弹幕。短号会自动换算成真实房间号。"
-      >
-        <div className="row">
-          <TextField label="直播间号" value={roomId} onChange={setRoomId} placeholder="例如 21452505" />
-          <Button onClick={connect} disabled={busy} icon="play">
-            连接
-          </Button>
-          <Button variant="outlined" onClick={disconnect} icon="stop">
-            断开
-          </Button>
-        </div>
-        {config.room?.realRoomId ? (
-          <div className="tip" style={{ marginTop: 16 }}>
-            真实房间号 <span className="mono">{config.room.realRoomId}</span>
-            {config.room.anchor ? ` · 主播 ${config.room.anchor}` : ''}
+      <div className="page-cols">
+        <SettingsGroup
+          icon="plug"
+          title="连接直播间"
+          desc="填写直播间号即可接收弹幕。短号会自动换算成真实房间号。"
+        >
+          <div className="row">
+            <TextField label="直播间号" value={roomId} onChange={setRoomId} placeholder="例如 21452505" />
+            <Button onClick={connect} disabled={busy} icon="play">
+              连接
+            </Button>
+            <Button variant="outlined" onClick={disconnect} icon="stop">
+              断开
+            </Button>
           </div>
-        ) : null}
-        <div className="divider" />
-        <Row label="启动后自动连接" hint="记住上次房间号，启动时自动接入">
-          <Switch value={autoConnect} onChange={setAutoConnect} />
-        </Row>
-      </Card>
+          {config.room?.realRoomId ? (
+            <div className="tip" style={{ marginTop: 16 }}>
+              真实房间号 <span className="mono">{config.room.realRoomId}</span>
+              {config.room.anchor ? ` · 主播 ${config.room.anchor}` : ''}
+            </div>
+          ) : null}
+          <Row label="启动后自动连接" hint="记住上次房间号，启动时自动接入">
+            <Switch value={autoConnect} onChange={setAutoConnect} />
+          </Row>
+        </SettingsGroup>
 
-      <SectionTitle>账号</SectionTitle>
-      <div className="two-col">
-        <Card
+        <SettingsGroup
+          icon="users"
           title="B站扫码登录"
           desc="用手机 B站 App 扫码即可。登录后能看到完整昵称、发送弹幕，弹幕也不会被脱敏。"
           actions={
@@ -183,9 +182,9 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
               </div>
             </div>
           )}
-        </Card>
+        </SettingsGroup>
 
-        <Card title="说明">
+        <SettingsGroup icon="chat" title="说明">
           {loginInfo.expired ? (
             <div className="tip tip--warn" style={{ marginBottom: 12 }}>
               本机存过凭据，但 B站已经判定它失效了（换过密码 / 别处登录 / 太久没用）。
@@ -198,7 +197,7 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
           <div className="tip tip--warn">
             Cookie 等同登录凭证。换了设备、改了密码或清了浏览器数据，需要重新扫码。
           </div>
-        </Card>
+        </SettingsGroup>
       </div>
     </div>
   )

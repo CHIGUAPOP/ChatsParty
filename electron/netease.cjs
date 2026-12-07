@@ -8,17 +8,17 @@
  *   我们只需要「搜索 → 拿播放链接 → 取歌词」三步，为此在弹幕姬里再养一个 HTTP 服务
  *   既笨重又多一个故障点。加密本身很简单（AES-128-ECB），Node 内置 crypto 就够。
  *
- * 为什么走 linuxapi 通道（/api/linux/forward）：
- *   实测在匿名状态下，weapi 的 /api/cloudsearch/pc 会返回 400「参数错误」，
- *   /api/search/pc 会触发风控 code=-462；而 linuxapi 转发出来的请求稳定可用，
- *   搜索、播放链接、歌词都正常，且**不需要登录**。
- *
- * 有登录态时必须换 weapi：
- *   linuxapi 是「Linux 客户端」通道，实测它**不带会员身份** ——
- *   匿名时听不了的黑胶歌曲，塞了 Cookie 照样 pl=0（nolimit 空/0），只能出 30 秒试听或直接没链接。
- *   weapi 才是网页播放页自己用的那条，服务端按 Cookie 里的 MUSIC_U 判会员，
- *   搜索结果里的 privilege.pl 才会变成 320000 / 999000。
- *   所以：填了 MUSIC_U → 走 weapi；没填 → 走 linuxapi 匿名（更稳、更少风控）。
+ * 通道怎么选（实测结论，2026-12）：
+ *   - **明文接口（不加密）是主力**：匿名下搜索 / 歌词 / 详情 / 取链全部 200、返回真数据，
+ *     连 Referer 和 Cookie 都不用带。
+ *   - **转发通道（linuxapi，/api/linux/forward）已经 502** —— 网易云 CDN 直接回
+ *     502 Bad Gateway，搜索 / 歌词 / 详情 / 匿名取链原本全挂在它上面。现在只当兜底：
+ *     哪天它恢复了，代码不用改就能自动接上。
+ *   - **weapi 的搜索会返回假数据**（搜「晴天」给「红尘情歌」「10000小时」），
+ *     所以搜索**永不**走 weapi。
+ *   - **会员身份只在取链这一步有意义** → 填了 MUSIC_U 取链必须走 weapi
+ *     （服务端按 Cookie 里的 MUSIC_U 判会员，privilege.pl 才会变成 320000 / 999000）；
+ *     歌单接口也只能 weapi。
  *
  * 播放链接是 http://mxxx.music.126.net/... 这种临时地址，有效期约 20 分钟（expi），
  * 所以只在真正要播的那一刻才去取，不要提前囤。
@@ -115,24 +115,58 @@ function hasLogin(cookie) {
   return /MUSIC_U\s*=/.test(String(cookie || ''))
 }
 
-/** 有登录态时就该按会员身份走 weapi（界面上显示用的宏观判断） */
+/**
+ * 宏观标签：填了 MUSIC_U 算 weapi，否则算匿名。
+ * 它只回答「有没有登录态」，不代表每个接口实际走哪条 —— 那要看 channelsFor
+ * （匿名现在的主力是明文接口，转发通道已经 502）。
+ */
 function channelFor(cookie) {
   return hasLogin(cookie) ? 'weapi' : 'linux'
 }
 
 /**
- * 每个接口具体走哪条通道。
+ * 每个接口具体走哪条通道（数组顺序就是优先级，只有「传输层不对劲」才试下一条）。
  *
- * 只有**取播放链接**必须换 weapi —— 会员身份只对这一步有意义。
- * 搜索千万别换：实测 weapi 的 /api/cloudsearch/pc 会稳定返回一堆不相干的歌
- * （搜「晴天」给出来「红尘情歌」「Angel」），这是网易对网页爬虫灌假数据的老手段，
- * 而 linuxapi 转发通道返回的是正确结果。所以两头分工：
- *   搜索/歌词/详情 → linuxapi（结果准、匿名也稳）
- *   播放链接      → weapi（会员身份在这里生效）
+ *   搜索            → 明文 → 转发通道（weapi 搜索是假数据，永不走）
+ *   歌词 / 详情     → 明文 → weapi → 转发通道
+ *   取链接（匿名）  → 明文 → weapi → 转发通道
+ *   取链接（登录）  → weapi（会员身份只在这一步生效）→ 明文 → 转发通道
+ *   歌单            → 只能 weapi
  */
+const URL_API = /^\/api\/song\/enhance\/(player|download)\/url/
+const SEARCH_API = /^\/api\/cloudsearch\/pc/
+/** 明文通道实测可用的接口 */
+const PLAIN_API = /^\/api\/(cloudsearch\/pc|song\/lyric|v3\/song\/detail|song\/enhance\/(player|download)\/url)/
+
+/**
+ * 歌单类接口**只能**走 weapi：
+ *   - 实测 `/weapi/playlist/track/all` 已经是 404（接口下线），曲目只能从 v6 详情里拿；
+ *   - 匿名下 weapi 的歌单接口照常可用（公开歌单不需要登录态）；
+ *   - 转发通道（linuxapi）实测整条 502，歌单接口在它上面也拿不到。
+ *
+ * 所以这类接口不看有没有 Cookie、一律 weapi，而且**不回落** ——
+ * 回落只会再撞一次 502，把真正的错因（接口下线 / 歌单私密）盖掉。
+ */
+const PLAYLIST_API = /^\/api\/(user\/playlist|v6\/playlist\/detail)/
+
+/** 这个接口首选 weapi 吗（界面上「通道」那一栏的宏观判断也用它） */
 function useWeapiFor(path, cookie) {
+  if (PLAYLIST_API.test(String(path || ''))) return true
   if (!hasLogin(cookie)) return false
-  return /^\/api\/song\/enhance\/(player|download)\/url/.test(String(path || ''))
+  return URL_API.test(String(path || ''))
+}
+
+/**
+ * 这个接口按什么顺序试通道。
+ * 未知接口默认明文优先 —— 转发通道现在是 502，新接口走明文至少还有机会。
+ */
+function channelsFor(path, cookie) {
+  const p = String(path || '')
+  if (PLAYLIST_API.test(p)) return ['weapi']
+  if (URL_API.test(p)) return hasLogin(cookie) ? ['weapi', 'plain', 'linux'] : ['plain', 'weapi', 'linux']
+  if (SEARCH_API.test(p)) return ['plain', 'linux']
+  if (PLAIN_API.test(p)) return ['plain', 'weapi', 'linux']
+  return ['plain', 'linux']
 }
 
 /**
@@ -200,6 +234,33 @@ async function callLinux(path, params = {}, opts = {}) {
   return parseBody(res)
 }
 
+/**
+ * 明文通道：不加密，参数按表单（POST）或查询串（GET）直接发。
+ * 实测匿名下就能用，连 Referer / Cookie 都不用带 —— 转发通道 502 之后，它是主力。
+ */
+async function callPlain(path, params = {}, opts = {}) {
+  const method = opts.method === 'GET' ? 'GET' : 'POST'
+  const mode = opts.mode || 'direct'
+  const qs = new URLSearchParams(params).toString()
+  const url = `${HOST}${path}`
+  const res = await net.httpRequest(method === 'GET' && qs ? `${url}?${qs}` : url, {
+    method,
+    headers: {
+      'User-Agent': UA,
+      Accept: '*/*',
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Referer: `${HOST}/`,
+      Cookie: opts.cookie || ANON_COOKIE,
+    },
+    body: method === 'GET' ? '' : qs,
+    timeoutMs: opts.timeoutMs || 15000,
+    mode,
+  })
+  if (!res.text || !res.text.trim()) throw transportFail('网易云这次没返回内容')
+  return parseBody(res)
+}
+
 function parseBody(res) {
   let data = null
   try {
@@ -208,8 +269,11 @@ function parseBody(res) {
     throw transportFail(`网易云返回了没法解析的内容（HTTP ${res.status}）`)
   }
   if (data && data.code !== undefined && data.code !== 200 && !data.result && !data.data && !data.songs) {
-    // 平台的 code 留在括号里够排查用了，内部接口路径不必给用户看
-    throw transportFail(`网易云拒绝了这次请求（code=${data.code}${data.msg ? ` ${data.msg}` : ''}）`, { retryable: false })
+    // 平台的 code 留在括号里够排查用了，内部接口路径不必给用户看。
+    // 原因字段两个名字都认：歌单类接口给的是 message（实测「歌单不存在」就写在它里面），
+    // 其余接口多是 msg —— 只认 msg 的话，用户看到的就只剩一个光秃秃的 code=404。
+    const why = data.msg || data.message || ''
+    throw transportFail(`网易云拒绝了这次请求（code=${data.code}${why ? ` ${why}` : ''}）`, { retryable: false })
   }
   return data
 }
@@ -222,15 +286,21 @@ function parseBody(res) {
  */
 async function call(path, params = {}, opts = {}) {
   const cookie = cookieFor(opts.cookie)
-  if (!useWeapiFor(path, opts.cookie)) return callLinux(path, params, { ...opts, cookie })
-
-  try {
-    return await callWeapi(path, { ...params, csrf_token: csrfOf(opts.cookie) }, { ...opts, cookie })
-  } catch (e) {
-    // weapi 被风控或参数变了，退回匿名通道，至少别让点歌整个瘫掉
-    if (e && e.retryable) return callLinux(path, params, { ...opts, cookie })
-    throw e
+  let lastErr = null
+  for (const ch of channelsFor(path, opts.cookie)) {
+    try {
+      if (ch === 'weapi') return await callWeapi(path, { ...params, csrf_token: csrfOf(opts.cookie) }, { ...opts, cookie })
+      if (ch === 'plain') return await callPlain(path, params, { ...opts, cookie })
+      return await callLinux(path, params, { ...opts, cookie })
+    } catch (e) {
+      lastErr = e
+      // 业务报错（code!=200、接口下线）换条路也没用，直接抛；
+      // 传输层不对劲（空响应 / 非 JSON / 5xx）才试下一条通道
+      if (!e || !e.retryable) throw e
+    }
   }
+  // 走到这儿说明每条通道都试过了（歌单只有 weapi 一条）
+  throw lastErr || transportFail('网易云这次没返回内容')
 }
 
 /**
@@ -239,7 +309,7 @@ async function call(path, params = {}, opts = {}) {
  */
 async function accountInfo(opts = {}) {
   const cookie = cookieFor(opts.cookie)
-  const out = { loggedIn: false, nickname: '', vip: false, vipType: 0, channel: channelFor(opts.cookie) }
+  const out = { loggedIn: false, userId: 0, nickname: '', vip: false, vipType: 0, channel: channelFor(opts.cookie) }
   if (!hasLogin(opts.cookie)) return out
   try {
     const data = await callWeapi(
@@ -250,6 +320,8 @@ async function accountInfo(opts = {}) {
     const profile = data?.profile || data?.account?.profile
     if (profile && profile.userId) {
       out.loggedIn = true
+      // 自己的歌单要靠它去查（/api/user/playlist?uid=），界面上也拿它认「这是不是我的号」
+      out.userId = Number(profile.userId) || 0
       out.nickname = profile.nickname || ''
       out.vipType = Number(profile.vipType || 0)
       out.vip = out.vipType > 0
@@ -432,6 +504,85 @@ async function songDetail(ids, opts = {}) {
   return (data?.songs || []).map((s) => normalizeSong(s, loggedIn))
 }
 
+/* ------------------------------- 账号歌单 ------------------------------- */
+
+/**
+ * 把一条歌单整理成界面要的形状。
+ * `specialType === 5` 是「我喜欢的音乐」（实测返回的正是「某某喜欢的音乐」）。
+ */
+function normalizePlaylist(p) {
+  return {
+    id: Number(p.id) || 0,
+    name: p.name || '',
+    trackCount: Number(p.trackCount) || 0,
+    coverImgUrl: p.coverImgUrl || '',
+    /** 5 = 我喜欢的音乐；其余是自建 / 收藏的歌单 */
+    specialType: Number(p.specialType) || 0,
+    /** 0 = 公开。私密歌单只有登录后自己查得到 */
+    privacy: Number(p.privacy) || 0,
+    userId: Number(p.userId) || 0,
+    updateTime: Number(p.updateTime) || 0,
+  }
+}
+
+/**
+ * 某个用户的歌单列表（查自己 = 「我的歌单」）。
+ * 匿名下公开歌单也查得到；私密歌单要带上自己的 Cookie。
+ */
+async function userPlaylists(uid, opts = {}) {
+  const id = Number(uid)
+  if (!id) return []
+  const data = await call(
+    '/api/user/playlist',
+    { uid: id, limit: Number(opts.limit) || 50, offset: Number(opts.offset) || 0 },
+    { cookie: opts.cookie, mode: opts.mode, timeoutMs: opts.timeoutMs },
+  )
+  const list = data?.playlist || data?.playlists || []
+  return list.map(normalizePlaylist).filter((p) => p.id > 0)
+}
+
+/**
+ * 歌单里的曲目。
+ *
+ * 走 v6 详情而不是 `/playlist/track/all`（后者实测 404，接口已下线）。两条实测结论：
+ *   - `n` 可以大于歌单曲目数（80 首的歌单要 n=200 就给全 80 首），所以不用翻页；
+ *     `s`（偏移）**不生效** —— 传 s=50 拿到的还是从头开始的 tracks，别指望它分页。
+ *   - 曲目对象里**没有** `privilege`，权限在响应的顶层 `privileges` 里、按 id 对应。
+ *     不合并的话 normalizeSong 拿到的 pl 恒为 0，会把能播的歌全标成「受限」。
+ */
+async function playlistTracks(id, opts = {}) {
+  const pid = Number(id)
+  if (!pid) return { id: 0, name: '', trackCount: 0, total: 0, tracks: [] }
+  const want = Math.max(1, Math.min(Number(opts.limit) || 100, 500))
+  const data = await call(
+    '/api/v6/playlist/detail',
+    { id: pid, n: want, s: 0 },
+    { cookie: opts.cookie, mode: opts.mode, timeoutMs: opts.timeoutMs },
+  )
+  const pl = data?.playlist
+  if (!pl) {
+    // 平台自己给了原因（实测不存在时是 code=404「歌单不存在」）就照着说
+    const why = String(data?.message || data?.msg || '').trim()
+    throw new Error(why ? `这个歌单拿不到：${why}` : '这个歌单拿不到 —— 可能已被删除，或者设成了私密')
+  }
+  const privById = new Map()
+  for (const p of data?.privileges || []) privById.set(Number(p.id), p)
+  const loggedIn = hasLogin(opts.cookie)
+  const tracks = (pl.tracks || []).map((s) =>
+    normalizeSong({ ...s, privilege: privById.get(Number(s.id)) || s.privilege || null }, loggedIn),
+  )
+  return {
+    id: Number(pl.id) || pid,
+    name: pl.name || '',
+    trackCount: Number(pl.trackCount) || tracks.length,
+    coverImgUrl: pl.coverImgUrl || '',
+    specialType: Number(pl.specialType) || 0,
+    /** 歌单真实曲目数（tracks 只取了前 want 条） */
+    total: Array.isArray(pl.trackIds) ? pl.trackIds.length : tracks.length,
+    tracks,
+  }
+}
+
 /**
  * 体检：搜一首必有的歌，看能不能拿到链接。
  * 界面上的「测试」按钮用它 —— 网络/风控一变，用户能立刻知道。
@@ -470,6 +621,9 @@ module.exports = {
   songUrl,
   lyric,
   songDetail,
+  userPlaylists,
+  playlistTracks,
+  normalizePlaylist,
   parseLrc,
   normalizeSong,
   parseMusicCommand,
@@ -479,6 +633,7 @@ module.exports = {
   cookieFromJar,
   channelFor,
   useWeapiFor,
+  channelsFor,
   cookieFor,
   hasLogin,
   check,

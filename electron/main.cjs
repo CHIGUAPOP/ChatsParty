@@ -421,52 +421,91 @@ function closeNeteaseLogin() {
  * 歌交给网易云取音频地址，视频交给渲染层内嵌官方播放器。
  * 对队列来说它们都是「一条要播的东西」，顺序、上限、移除规则完全一样。
  */
-function musicEnqueue(song, requester) {
+function musicEnqueue(song, requester, opts = {}) {
   const cfg = store.get()
   const m = cfg.music || {}
-  const max = Number(m.maxQueue) || 20
-  if (musicQueue.length >= max) return { ok: false, reason: 'full' }
+  const source = opts.source === 'playlist' || opts.source === 'self' ? opts.source : 'request'
+  const playlistCount = musicQueue.filter((it) => itemSource(it) === 'playlist').length
+  if (source === 'playlist') {
+    // 歌单自己的上限。默认 50 —— 几百首的歌单全塞进来，队列面板和 OBS 都装不下
+    const cap = Number(m.playlist?.maxEnqueue) || 50
+    if (playlistCount >= cap) return { ok: false, reason: 'playlist-full' }
+  } else {
+    // 队列上限只数观众 / 主播自己点的：歌单是背景，不该把观众的名额挤掉
+    const max = Number(m.maxQueue) || 20
+    if (musicQueue.length - playlistCount >= max) return { ok: false, reason: 'full' }
+  }
   // 每条都盖上唯一编号（qid）：重复点同一首歌也必须是两条不同的条目
   const qid = ++musicQidSeq
-  if (song?.kind === 'video') {
-    musicQueue.push({
-      qid,
-      kind: 'video',
-      // 视频的 id 用 cid（同一稿件的不同分 P cid 不同，天然唯一）
-      id: Number(song.cid) || Number(song.id) || 0,
-      bvid: song.bvid || '',
-      cid: Number(song.cid) || 0,
-      name: song.title || song.name || '',
-      // 视频没有「歌手」，这一栏显示 UP 主 —— 界面上那行字本来就是给「谁做的」留的
-      artists: song.up ? `UP：${song.up}` : 'B 站视频',
-      durationText: song.durationText || '',
-      duration: Number(song.duration) || 0,
-      picUrl: song.pic || song.picUrl || '',
-      requester: requester || '',
-      at: Date.now(),
-    })
+  const tail = { source, requester: requester || '', at: Date.now() }
+  const item =
+    song?.kind === 'video'
+      ? {
+          qid,
+          kind: 'video',
+          // 视频的 id 用 cid（同一稿件的不同分 P cid 不同，天然唯一）
+          id: Number(song.cid) || Number(song.id) || 0,
+          bvid: song.bvid || '',
+          cid: Number(song.cid) || 0,
+          name: song.title || song.name || '',
+          // 视频没有「歌手」，这一栏显示 UP 主 —— 界面上那行字本来就是给「谁做的」留的
+          artists: song.up ? `UP：${song.up}` : 'B 站视频',
+          durationText: song.durationText || '',
+          duration: Number(song.duration) || 0,
+          picUrl: song.pic || song.picUrl || '',
+          ...tail,
+        }
+      : {
+          qid,
+          kind: 'song',
+          id: Number(song.id),
+          name: song.name || '',
+          artists: song.artists || '',
+          durationText: song.durationText || '',
+          picUrl: song.picUrl || '',
+          ...tail,
+        }
+  if (source === 'playlist') {
+    musicQueue.push(item)
   } else {
-    musicQueue.push({
-      qid,
-      kind: 'song',
-      id: Number(song.id),
-      name: song.name || '',
-      artists: song.artists || '',
-      durationText: song.durationText || '',
-      picUrl: song.picUrl || '',
-      requester: requester || '',
-      at: Date.now(),
-    })
+    // 观众 / 主播点的插到第一首歌单条目之前；队列里没有歌单就照旧追加到末尾
+    const at = musicQueue.findIndex((it) => itemSource(it) === 'playlist')
+    if (at < 0) musicQueue.push(item)
+    else musicQueue.splice(at, 0, item)
   }
-  // 队列空着并且开着自动播放 → 立刻开播
-  if (!musicCurrent && m.autoPlay !== false) musicAdvance()
+  // 队列空着并且开着自动播放 → 立刻开播。
+  // 整单入队时由调用方统一处理（传 defer）：否则第一条进来就自动开播，
+  // 调用方再 advance 一次就把第一首跳过去了。
+  if (!opts.defer && !musicCurrent && m.autoPlay !== false) musicAdvance()
   pushMusicState()
-  return { ok: true, position: musicQueue.length }
+  return { ok: true, position: musicQueue.indexOf(item) + 1 }
 }
 
 /** 队列里的这一条是哪一类。老配置（没有 kind 字段）一律当歌 */
 function itemKind(it) {
   return it?.kind === 'video' ? 'video' : 'song'
+}
+
+/**
+ * 队列条目的来源。老数据（没有 source 字段）一律当观众点歌。
+ *  - request  观众在弹幕里点的：占 maxQueue、按人冷却、要回执和播报
+ *  - self     主播在界面上自己搜了点的：和观众同一套上限，但不播报
+ *  - playlist 主播从自己的歌单放进去的：自己的上限，不占观众名额
+ */
+function itemSource(it) {
+  const s = it?.source
+  return s === 'playlist' || s === 'self' ? s : 'request'
+}
+
+/** Fisher–Yates 洗牌（原地）。随机播放用：把整单打乱再放 */
+function shuffleInPlace(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const tmp = list[i]
+    list[i] = list[j]
+    list[j] = tmp
+  }
+  return list
 }
 
 /**
@@ -3114,7 +3153,106 @@ function registerIpc() {
   })
   ipcMain.on('music:remote', (_e, cmd) => send('music:remote', cmd))
 
-  ipcMain.handle('music:enqueue', (_e, song, requester) => musicEnqueue(song, requester))
+  ipcMain.handle('music:enqueue', (_e, song, requester) => musicEnqueue(song, requester, { source: 'self' }))
+
+  /* ------------------------------ 我的歌单 ------------------------------
+     仍然走 web 接口取音频（electron/netease.cjs 的 userPlaylists / playlistTracks），
+     不驱动本地网易云客户端 —— 队列、歌词、OBS 面板、追播全都复用现有那条链路。 */
+
+  /** 我的歌单列表。没登录就直说，界面据此提示去登录 */
+  ipcMain.handle('music:playlists', async () => {
+    const opts = musicOpts()
+    let acc
+    try {
+      acc = await NCM.accountInfo(opts)
+    } catch (e) {
+      return { ok: false, reason: 'error', message: String(e?.message || e) }
+    }
+    if (!acc.loggedIn || !acc.userId) {
+      return { ok: false, reason: 'no-login', message: '先登录网易云，才能看到你的歌单' }
+    }
+    try {
+      const playlists = await NCM.userPlaylists(acc.userId, { limit: 50, ...opts })
+      return { ok: true, uid: acc.userId, nickname: acc.nickname, playlists }
+    } catch (e) {
+      return { ok: false, reason: 'error', message: String(e?.message || e) }
+    }
+  })
+
+  /** 一个歌单里的曲目（界面列表 + 整单入队都用它） */
+  ipcMain.handle('music:playlistTracks', async (_e, id, limit) => {
+    try {
+      const d = await NCM.playlistTracks(id, { limit: Number(limit) || 100, ...musicOpts() })
+      return {
+        ok: true,
+        playlist: {
+          id: d.id,
+          name: d.name,
+          trackCount: d.trackCount,
+          total: d.total,
+          coverImgUrl: d.coverImgUrl,
+          specialType: d.specialType,
+        },
+        tracks: d.tracks,
+      }
+    } catch (e) {
+      return { ok: false, reason: 'error', message: String(e?.message || e) }
+    }
+  })
+
+  /**
+   * 整单入队。
+   *   replace  先清空队列（当前正在播的那首不动，和 music:clear 一个口径）
+   *   playNow  立刻从歌单第一首开始，不等当前这首播完
+   *   shuffle  打乱整单再放。**先把整单拉回来再洗牌** —— 只洗前 cap 首的话，
+   *            等于「前 50 首里随机」，歌单后面那几百首永远轮不到
+   * 歌单条目不占观众点歌的名额（见 musicEnqueue 的 source 规则）。
+   */
+  ipcMain.handle('music:enqueuePlaylist', async (_e, id, opts = {}) => {
+    const m = store.get().music || {}
+    const cap = Math.max(1, Math.min(Number(opts?.limit) || Number(m.playlist?.maxEnqueue) || 50, 500))
+    const want = opts?.shuffle ? 500 : cap
+    let d
+    try {
+      d = await NCM.playlistTracks(id, { limit: want, ...musicOpts() })
+    } catch (e) {
+      return { ok: false, reason: 'error', message: String(e?.message || e) }
+    }
+    if (!d.tracks.length) return { ok: false, reason: 'empty', message: '这个歌单里没有歌' }
+    const tracks = opts?.shuffle ? shuffleInPlace([...d.tracks]).slice(0, cap) : d.tracks
+    if (opts?.replace) musicQueue.length = 0
+    let added = 0
+    let reason
+    for (const t of tracks) {
+      const r = musicEnqueue(t, opts?.requester || d.name || '歌单', { source: 'playlist', defer: true })
+      if (!r.ok) {
+        reason = r.reason
+        break
+      }
+      added++
+    }
+    // 记住了：下次打开直接选中这个歌单
+    store.patch({ music: { playlist: { lastId: d.id, lastName: d.name } } })
+    if (added) {
+      if (opts?.playNow) {
+        // 立刻换到歌单第一首：当前这首不等播完（没在播时就是从第一首开始，不会跳）
+        musicAdvance()
+        pushMusicState()
+      } else if (!musicCurrent && m.autoPlay !== false) {
+        // 没在播又开着自动播放：入队时统一起第一首（defer 之后在这里补）
+        musicAdvance()
+        pushMusicState()
+      }
+    }
+    if (!added) return { ok: false, reason: reason || 'playlist-full', message: '队列里歌单已经放满了' }
+    return {
+      ok: true,
+      added,
+      total: d.tracks.length,
+      shuffled: Boolean(opts?.shuffle),
+      playlist: { id: d.id, name: d.name },
+    }
+  })
 
   /* B 站视频点播：点歌页里粘 BV 号 / 链接先查一下是不是有这么个视频，
      确认了再入队（不然队列里躺着一条点不开的东西） */
@@ -3124,7 +3262,9 @@ function registerIpc() {
     return BVIDEO.videoInfo(text, { session, mode: net.resolveMode('bilibili', cfg) })
   })
 
-  ipcMain.handle('music:enqueueVideo', (_e, v, requester) => musicEnqueue({ kind: 'video', ...(v || {}) }, requester))
+  ipcMain.handle('music:enqueueVideo', (_e, v, requester) =>
+    musicEnqueue({ kind: 'video', ...(v || {}) }, requester, { source: 'self' }),
+  )
 
   /**
    * 视频的**整条播放地址**走这条路：platform=html5 的音视频混流 mp4，

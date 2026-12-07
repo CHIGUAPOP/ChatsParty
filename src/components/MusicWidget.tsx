@@ -23,6 +23,12 @@ export function widgetQueueCount(n: unknown, fallback = 3) {
   return Math.min(Math.floor(v), 10)
 }
 
+/** 这一条是谁放的。歌单条目记的是歌单名，不加「点的」 */
+function whoOf(it: MusicQueueItem | null) {
+  if (!it?.requester) return ''
+  return it.source === 'playlist' ? it.requester : `${it.requester} 点的`
+}
+
 export default function MusicWidget({
   state,
   queueCount = 3,
@@ -33,7 +39,10 @@ export default function MusicWidget({
   pos?: string
 }) {
   const cur = state?.current || null
-  const items = (state?.items || []).slice(0, widgetQueueCount(queueCount))
+  // 歌单条目是主播放的背景，不进「待播」列表 —— 几百首的歌单会把面板塞满，
+  // 观众点的歌反而被挤到看不见
+  const all = (state?.items || []).filter((it) => it.source !== 'playlist')
+  const items = all.slice(0, widgetQueueCount(queueCount))
   if (!cur && items.length === 0) return null
 
   return (
@@ -47,7 +56,7 @@ export default function MusicWidget({
             <div className="cp-mlabel">正在播放</div>
             <div className="cp-mtitle">{cur.name || '未命名'}</div>
             <div className="cp-msub">
-              {[cur.artists, cur.requester ? `${cur.requester} 点的` : ''].filter(Boolean).join(' · ') || '—'}
+              {[cur.artists, whoOf(cur)].filter(Boolean).join(' · ') || '—'}
             </div>
           </div>
         </div>
@@ -55,7 +64,7 @@ export default function MusicWidget({
 
       {items.length > 0 && (
         <div className="cp-mqueue">
-          <div className="cp-mlabel cp-mqueue__head">待播 {state?.queued ?? items.length} 首</div>
+          <div className="cp-mlabel cp-mqueue__head">待播 {all.length} 首</div>
           {items.map((it, i) => (
             <QueueRow key={`${it.id}-${it.at}-${i}`} item={it} index={i + 1} />
           ))}

@@ -2,17 +2,14 @@ import React from 'react'
 import { api, AppConfig, TtsCacheInfo } from '../lib/api'
 import {
   Button,
-  Card,
-  Chip,
+  SettingsGroup, Chip,
   Row,
-  SectionTitle,
   Select,
   Slider,
   Switch,
   TextArea,
   TextField,
-  useLiveSave,
-} from '../components/ui'
+  useLiveSave } from '../components/ui'
 import { ToneTableEditor } from '../components/ToneTable'
 
 const MINUTE = 60_000
@@ -116,9 +113,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
         baseUrl: p.baseUrl || (id === 'custom' ? t.baseUrl : ''),
         model: p.models?.[0] || (id === 'custom' ? t.model : ''),
         voice: firstVoice || (id === 'custom' ? t.voice : ''),
-        format: p.formats?.[0] || t.format,
-      },
-    })
+        format: p.formats?.[0] || t.format } })
     if (id === 'system') {
       // 系统语音默认音色取自本机列表，取完再回填
       const r = await api.tts.voices('system').catch(() => null)
@@ -146,24 +141,21 @@ export default function VoicePage({ config, patch, notify }: Props) {
   const ij = {
     enabled: t.interjection?.enabled !== false,
     tones: t.interjection?.tones || '',
-    ellipsis: t.interjection?.ellipsis === true,
-  }
+    ellipsis: t.interjection?.ellipsis === true }
   const setInterjection = (p: Record<string, unknown>) => patch({ tts: { interjection: p } })
   /** 队列堆积时加速朗读那组配置。整块可选，补丁只带改动的那个字段（store 是深合并） */
   const cu = {
     enabled: t.catchUp?.enabled !== false,
     threshold: Number(t.catchUp?.threshold) || 5,
     rate: Number(t.catchUp?.rate) || 1.5,
-    holdSec: Number(t.catchUp?.holdSec ?? 30),
-  }
+    holdSec: Number(t.catchUp?.holdSec ?? 30) }
   const setCatchUp = (p: Record<string, unknown>) => patch({ tts: { catchUp: p } })
   /** 合成失败时的备用嗓子。整块可选，补丁只带改动的那个字段（store 是深合并） */
   const fb = {
     enabled: t.fallback?.enabled !== false,
     provider: t.fallback?.provider === 'system' ? ('system' as const) : ('edge' as const),
     voice: t.fallback?.voice || 'zh-CN-XiaoxiaoNeural',
-    cooldownMs: Number(t.fallback?.cooldownMs) || 5 * MINUTE,
-  }
+    cooldownMs: Number(t.fallback?.cooldownMs) || 5 * MINUTE }
   const setFallback = (p: Record<string, unknown>) => patch({ tts: { fallback: p } })
 
   /**
@@ -213,8 +205,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
   const source = liveVoices.length ? liveVoices : preset?.voices || []
   const voiceOptions = source.map((v: any) => ({
     value: typeof v === 'string' ? v : v.id,
-    label: typeof v === 'string' ? v : v.label,
-  }))
+    label: typeof v === 'string' ? v : v.label }))
   if (voiceOptions.length === 0) voiceOptions.push({ value: t.voice, label: t.voice || '（自定义）' })
   else if (t.voice && !voiceOptions.some((o: any) => o.value === t.voice)) {
     voiceOptions.unshift({ value: t.voice, label: `${t.voice}（当前）` })
@@ -226,11 +217,11 @@ export default function VoicePage({ config, patch, notify }: Props) {
   const supportsPitch = t.provider === 'edge' || t.provider === 'sapi' || t.protocol === 'sapi'
 
   return (
-    <div className="section">
-      <SectionTitle>语音提供方</SectionTitle>
-      <Card
-        title="TTS 服务"
-        desc="不想申请 API Key 就选「Edge 朗读」或「系统语音」，都是填好即用。其他 OpenAI 兼容服务选「自定义」后自己填地址和模型。"
+    <div className="section page-cols">
+      <SettingsGroup
+        icon="voice" title="TTS 服务"
+        desc="免密钥就选「Edge 朗读」或「系统语音」"
+        help="不想申请 API Key 就选「Edge 朗读」或「系统语音」，都是填好即用。其他 OpenAI 兼容服务选「自定义」后自己填地址和模型。"
         actions={
           <Button variant="tonal" small onClick={test} disabled={testing} icon="play">
             {testing ? '合成中…' : '测试语音'}
@@ -310,21 +301,20 @@ export default function VoicePage({ config, patch, notify }: Props) {
         )}
         {needsKey && !t.apiKey && (
           <div className="tip tip--warn" style={{ marginTop: 12 }}>
-            这个提供方需要 API Key，现在还没填，弹幕不会朗读。去 platform.xiaomimimo.com 控制台生成一个粘进来；
-            或者直接在上面切到「Edge 朗读」/「系统语音」，两者都不用密钥。
+            还没填 API Key，弹幕不会朗读。去 platform.xiaomimimo.com 生成一个，或改用 Edge 朗读 / 系统语音。
           </div>
         )}
         {t.provider === 'custom' && (
           <div className="tip tip--warn" style={{ marginTop: 12 }}>
-            音色和模型需要手填时，先在下面「音色」里填好再保存；列表里没有的选项请直接改配置文件。
+            列表里没有的音色或模型，直接改配置文件。
           </div>
         )}
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>播报风格</SectionTitle>
-      <Card
-        title="语速与语气"
-        desc={hideStyle ? '这个提供方不支持风格指令，用下面的语速来调。' : '风格指令会作为 user 消息传给模型，用来控制语气、语速、情绪。'}
+      <SettingsGroup
+        icon="vol" title="语速与语气"
+        desc={hideStyle ? '这个提供方不支持风格指令，用语速调' : '一句话告诉模型用什么语气念'}
+        help={hideStyle ? undefined : '风格指令会作为 user 消息传给模型，用来控制语气、语速、情绪。'}
       >
         <Row label={`语速 ${(Number(t.speed) || 1).toFixed(2)}×`} hint="1.00 为正常语速">
           <div style={{ width: 200 }}>
@@ -338,7 +328,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         </Row>
         {supportsPitch && (
-          <Row label={`音高 ${t.pitch || '+0Hz'}`} hint="只有 Edge 朗读和系统语音认这个；MiMo 用风格指令控制">
+          <Row label={`音高 ${t.pitch || '+0Hz'}`} hint="只有 Edge 朗读和系统语音认这个">
             <div style={{ width: 200 }}>
               <Slider
                 value={parseHz(t.pitch)}
@@ -357,17 +347,13 @@ export default function VoicePage({ config, patch, notify }: Props) {
               <TextArea label="风格指令" value={t.stylePrompt} onChange={(v) => set('stylePrompt', v)} rows={3} />
             </div>
             <div className="tip" style={{ marginTop: 12 }}>
-              也可以用标签写法直接在文本里控制，例如
-              <span className="mono">（开心 语速稍快）</span>
-              或
-              <span className="mono">（东北话）</span>。
+              文本里也能写 <span className="mono">（开心 语速稍快）</span>、<span className="mono">（东北话）</span> 这样的标签。
             </div>
           </>
         )}
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>播报规则</SectionTitle>
-      <Card title="开关">
+      <SettingsGroup icon="check" title="开关">
         <Row label="启用语音播报">
           <Switch value={t.enabled} onChange={(v) => set('enabled', v)} />
         </Row>
@@ -376,7 +362,8 @@ export default function VoicePage({ config, patch, notify }: Props) {
         </Row>
         <Row
           label="默认昵称不念数字"
-          hint="bili_3706983133743519 这种没改过名的账号，念出来是一串数字"
+          hint="没改过名的账号，念出来是一串数字"
+          help="bili_3706983133743519 这种没改过名的账号，念出来就是一长串数字。"
         >
           <Switch
             value={t.renameDefaultUser !== false}
@@ -407,9 +394,9 @@ export default function VoicePage({ config, patch, notify }: Props) {
         <Row label="进场欢迎" hint="人多的直播间会很吵">
           <Switch value={t.readEnter} onChange={(v) => set('readEnter', v)} />
         </Row>
-      </Card>
+      </SettingsGroup>
 
-      <Card title="节流与过滤">
+      <SettingsGroup icon="stop" title="节流与过滤">
         <Row label={`音量 ${Math.round(t.volume * 100)}%`}>
           <div style={{ width: 200 }}>
             <Slider value={t.volume} min={0} max={1} step={0.05} onChange={(v) => set('volume', v)} />
@@ -455,13 +442,14 @@ export default function VoicePage({ config, patch, notify }: Props) {
             rows={2}
           />
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="队列堆积时加速朗读"
-        desc="弹幕刷起来时播报是追不上的：一条念完要几秒，等念到的时候那句话早就滚过去了。待念的攒到设定条数就按下面的倍率快放，读完再等一会儿没人说话才回原速。改的是播放速度，不是合成的语速 —— 音色不变，也不会升调。"
+      <SettingsGroup
+        icon="skip" title="队列堆积时加速朗读"
+        desc="待念的攒到设定条数就快放"
+        help="弹幕刷起来时播报是追不上的：一条念完要几秒，等念到的时候那句话早就滚过去了。待念的攒到设定条数就按下面的倍率快放，读完再等一会儿没人说话才回原速。改的是播放速度，不是合成的语速 —— 音色不变，也不会升调。"
       >
-        <Row label="启用" hint="关掉就永远按上面「语速」念，不管堆了多少条">
+        <Row label="启用" hint="关掉就永远按原语速念">
           <Switch value={cu.enabled} onChange={(v) => setCatchUp({ enabled: v })} />
         </Row>
         <Row label={`堆到 ${cu.threshold} 条开始加速`} hint="含正在念的那一条">
@@ -499,14 +487,15 @@ export default function VoicePage({ config, patch, notify }: Props) {
             />
           </div>
         </Row>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="纯标点弹幕念成语气词"
-        desc="观众只发一个「？」「！」「…」时，TTS 念出来基本是静音 —— 他发了，直播间却没听到。按符号换成一句对应语气的语气词再念：原文没有实词，所以这不是替他加话，只是把他本来就有的语气说出口。"
+      <SettingsGroup
+        icon="chat" title="纯标点弹幕念成语气词"
+        desc="整条只有符号的弹幕，换成语气词再念"
+        help="观众只发一个「？」「！」「…」时，TTS 念出来基本是静音 —— 他发了，直播间却没听到。按符号换成一句对应语气的语气词再念：原文没有实词，所以这不是替他加话，只是把他本来就有的语气说出口。"
         actions={<Chip>{ij.tones.trim() ? '自定义词表' : '内置默认'}</Chip>}
       >
-        <Row label="启用" hint="只作用于整条弹幕只有符号的情况，正常的句子一个字都不动">
+        <Row label="启用" hint="只管整条只有符号的弹幕">
           <Switch value={ij.enabled !== false} onChange={(v) => setInterjection({ enabled: v })} />
         </Row>
         <Row label="省略号也念（呃…）" hint="关掉的话「…」保持静音 —— 无语就是无语">
@@ -520,14 +509,14 @@ export default function VoicePage({ config, patch, notify }: Props) {
             onChange={(v) => setInterjection({ tones: v })}
           />
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>合成失败时怎么办</SectionTitle>
-      <Card
-        title="自动换嗓子，别让直播间静音"
-        desc="在线语音（Fish / MiMo / OpenAI）这一句没合成出来 —— 超时、断网、额度用完、平台自己出错 —— 就换下面这个免费嗓子把这句念完。Key 填错或没权限（401/403）不换：那是配置错了，悄悄换掉的话你永远发现不了自己填的 Key 是坏的。"
+      <SettingsGroup
+        icon="refresh" title="自动换嗓子，别让直播间静音"
+        desc="在线语音这一句没合成出来，就换免费嗓子念完"
+        help="在线语音（Fish / MiMo / OpenAI）这一句没合成出来 —— 超时、断网、额度用完、平台自己出错 —— 就换下面这个免费嗓子把这句念完。Key 填错或没权限（401/403）不换：那是配置错了，悄悄换掉的话你永远发现不了自己填的 Key 是坏的。"
       >
-        <Row label="启用" hint="只管「平台这会儿不顶用」的情况；配置错误照样报错给你看">
+        <Row label="启用" hint="只管平台临时抽风；配置错误照样报错">
           <Switch value={fb.enabled !== false} onChange={(v) => setFallback({ enabled: v })} />
         </Row>
         <div className="grid" style={{ marginTop: 8 }}>
@@ -538,8 +527,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
               setFallback({
                 provider: v,
                 // 系统语音的音色是本机装的，这里给不了列表 —— 换过去就交给系统默认
-                voice: v === 'system' ? '' : fb.voice || 'zh-CN-XiaoxiaoNeural',
-              })
+                voice: v === 'system' ? '' : fb.voice || 'zh-CN-XiaoxiaoNeural' })
             }
             options={[
               { value: 'edge', label: 'Edge 朗读（免费 · 免密钥）' },
@@ -557,7 +545,8 @@ export default function VoicePage({ config, patch, notify }: Props) {
         </div>
         <Row
           label={`冷却 ${Math.round((fb.cooldownMs || 0) / MINUTE)} 分钟`}
-          hint="这段时间里直接走备用嗓子，不再去撞那个抽风的平台 —— 否则每条弹幕都要先卡满一次超时才降级。冷却结束会自动回去试一次，通了就换回来"
+          hint="冷却期内直接走备用嗓子"
+          help="这段时间里直接走备用嗓子，不再去撞那个抽风的平台 —— 否则每条弹幕都要先卡满一次超时才降级。冷却结束会自动回去试一次，通了就换回来。"
         >
           <div style={{ width: 200 }}>
             <Slider
@@ -570,12 +559,12 @@ export default function VoicePage({ config, patch, notify }: Props) {
             />
           </div>
         </Row>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>合成缓存</SectionTitle>
-      <Card
-        title="重复的话不再重复合成"
-        desc="同一套音色 + 同一句话，第一次生成后存到本机；保留时长内再遇到就直接播本地那份，不再向服务请求。每命中一次就刷新保存时间 —— 常说的话会一直续期，没人再说的话自然过期。"
+      <SettingsGroup
+        icon="layers" title="重复的话不再重复合成"
+        desc="同一句话合成一次，之后直接播本地那份"
+        help="同一套音色 + 同一句话，第一次生成后存到本机；保留时长内再遇到就直接播本地那份，不再向服务请求。每命中一次就刷新保存时间 —— 常说的话会一直续期，没人再说的话自然过期。"
         actions={
           <div className="row" style={{ gap: 8 }}>
             <Button variant="text" small onClick={pruneCache} icon="refresh">
@@ -587,7 +576,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         }
       >
-        <Row label="启用缓存" hint="关掉之后只不再读写，已存的文件要清空才会删">
+        <Row label="启用缓存" hint="关掉后不再读写，已存的不会自动删">
           <Switch value={cache.enabled !== false} onChange={(v) => patchCache({ enabled: v })} />
         </Row>
 
@@ -641,28 +630,23 @@ export default function VoicePage({ config, patch, notify }: Props) {
           )}
         </div>
         <div className="row__hint" style={{ marginTop: 8 }}>
-          文件放在本机用户数据目录（{cacheInfo?.dir || 'userData/tts-cache'}），不会上传到任何地方。
+          存在本机（{cacheInfo?.dir || 'userData/tts-cache'}），不上传。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>每个人的专属音色</SectionTitle>
-      <Card
-        title="这里配的是默认音色"
-        desc="所有人共用。要让不同观众用不同音色说话，去「音色」页注册，观众自己在弹幕里挑。"
+      <SettingsGroup
+        icon="users" title="这里配的是默认音色"
+        desc="所有人共用；观众自己的音色去「音色」页配"
+        help="所有人共用。要让不同观众用不同音色说话，去「音色」页注册，观众自己在弹幕里挑。流程：音色页搜一个平台音色 → 点注册 → 观众弹幕发 #音色列表 关键词 搜索、#绑定 序号 选定，也可以发 #设计 温柔的御姐音 用文字现场造一个。发 #删除音色 恢复默认。命令前缀和粉丝牌门槛都在音色页改。"
       >
         <div className="tip">
-          流程：音色页搜一个平台音色 → 点注册 → 观众弹幕发
-          <span className="mono"> #音色列表 关键词 </span>
-          搜索、<span className="mono"> #绑定 序号 </span>
-          选定，也可以发 <span className="mono"> #设计 温柔的御姐音 </span>
-          用文字现场造一个。发 <span className="mono"> #删除音色 </span> 恢复默认。命令前缀和粉丝牌门槛都在音色页改。
+          观众发 <span className="mono">#音色列表</span> 搜索、<span className="mono">#绑定 序号</span> 选定、<span className="mono">#设计 温柔的御姐音</span> 现场造一个。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>当前状态</SectionTitle>
-      <Card title="当前状态">
+      <SettingsGroup icon="power" title="当前状态">
         <div className="row__hint">{state ? `正在${state === 'loading' ? '合成' : '播放'}…` : '空闲'}</div>
-      </Card>
+      </SettingsGroup>
     </div>
   )
 }

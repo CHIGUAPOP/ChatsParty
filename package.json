@@ -30,6 +30,8 @@
     "e2e:song": "electron scripts/e2e-song-start.cjs",
     "e2e:emote": "electron scripts/e2e-emote.cjs",
     "start": "electron .",
+    "shots": "electron scripts/shots.cjs",
+    "audit": "electron scripts/audit-ui.cjs",
     "e2e:viewers": "electron scripts/e2e-viewers.cjs"
   },
   "dependencies": {

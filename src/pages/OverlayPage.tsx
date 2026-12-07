@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, MusicState } from '../lib/api'
-import { Button, Card, Row, SectionTitle, Slider, Switch, TextField, TextArea, Select } from '../components/ui'
+import { Button, SettingsGroup, Row, Slider, Switch, TextField, TextArea, Select } from '../components/ui'
 import MusicWidget, { MUSIC_POS } from '../components/MusicWidget'
 import DanmakuPreview, { DANMAKU_OVERFLOW, DANMAKU_POS } from '../components/DanmakuPreview'
 import LyricPreview, { LYRIC_POS, LYRIC_LINE_OPTIONS } from '../components/LyricPreview'
@@ -42,8 +42,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
     enabled: false,
     port: o.port,
     url: `http://127.0.0.1:${o.port}/overlay`,
-    clients: 0,
-  })
+    clients: 0 })
   const [checking, setChecking] = React.useState(false)
   const [check, setCheck] = React.useState<{ ok: boolean; message: string } | null>(null)
   /** 刚复制的是哪一个（'all' 或面板 id）。空串 = 谁都没复制 */
@@ -137,10 +136,9 @@ export default function OverlayPage({ config, patch, notify }: Props) {
   const live = status.enabled && status.clients > 0
 
   return (
-    <div className="section">
-      <SectionTitle>OBS 叠加层</SectionTitle>
-      <Card
-        title="本地服务"
+    <div className="section page-cols">
+      <SettingsGroup
+        icon="power" title="本地服务"
         desc="程序一启动就会自动跑起来，不用手动开。在 OBS 里加「浏览器」源，URL 填下面的地址即可，背景默认透明。"
         actions={
           <div className="row" style={{ gap: 8 }}>
@@ -226,10 +224,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
         <div className="tip" style={{ marginTop: 8 }}>
           别在 OBS 里勾选「源不可见时关闭浏览器源」，切场景回来会丢消息。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="拆开用（推荐）"
+      <SettingsGroup
+        icon="link" title="拆开用（推荐）"
         desc="一块加一个「浏览器」源，各占一层。这样歌词、弹幕、点歌就是三个独立的东西：能各自拖动、各自缩放，还能单独加滤镜或调层级，互不牵连。位置在下面各自的设置里选，指的是「在这个源里的位置」。"
         actions={
           <Button variant="text" small onClick={() => api.overlay.open('lyric')} icon="link">
@@ -257,11 +255,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
           和原来那个「全部」的源看到的效果一模一样，只是这次能单独调了。
           上面那个 {url} 仍然可用：一个源里三块齐全，还会自动避让。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <SectionTitle>叠加层外观</SectionTitle>
-      <Card
-        title="大小"
+      <SettingsGroup
+        icon="desktop" title="大小"
         desc="整体缩放会把头像、间距、圆角连同文字一起放大或缩小；只想动字就单独调字体大小。OBS 画布不是 1920×1080 时先调这个。"
       >
         <Row label="界面大小" hint="左边对齐不变，整体等比例缩放">
@@ -293,9 +290,9 @@ export default function OverlayPage({ config, patch, notify }: Props) {
             恢复默认
           </Button>
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card title="显示项">
+      <SettingsGroup icon="chat" title="显示项">
         <Row label="弹幕位置" hint="头像和文字对齐会自动跟着所选这一侧镜像，新的弹幕始终紧贴你选的角">
           <div style={{ width: 190 }}>
             <Select
@@ -343,10 +340,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
             <Slider value={o.maxItems} min={5} max={120} step={5} onChange={(v) => patch({ overlay: { maxItems: v } })} suffix=" 条" />
           </div>
         </Row>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="点歌面板"
+      <SettingsGroup
+        icon="music" title="点歌面板"
         desc="画面上常驻显示「正在播放」和接下来的待播列表。一首歌都没有时整块自动隐藏，不会在画面上留空框。"
       >
         <Row label="显示点歌面板">
@@ -386,10 +383,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
             <div className="obs-preview__off">还没有歌 —— 去「点歌」页加一首，或让观众在弹幕里发「点歌 歌名」</div>
           )}
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="歌词"
+      <SettingsGroup
+        icon="layers" title="歌词"
         desc="当前这首歌的歌词会跟着播放进度滚动。纯音乐间奏没有歌词时这一块自动隐藏，不会在画面上留空白。"
       >
         <Row label="显示歌词">
@@ -423,10 +420,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
         <div className="tip" style={{ marginTop: 8 }}>
           预览只示意位置与对齐，不含「界面大小 / 字体大小」的缩放 —— 那两个要在 OBS 里看真实画面。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="音色选择面板"
+      <SettingsGroup
+        icon="voice" title="音色选择面板"
         desc="观众发「#音色列表 关键词」时，把候选连同信息摆到画面上供他挑；他再发「#绑定 2」，第 2 条就会被标出来。"
       >
         <Row label="显示选择面板">
@@ -473,10 +470,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
           一次只显示一个人。后面还排着队时面板底下会写「还有 N 位在等」，倒计时条走完就换下一位。
           关掉它，主播端的一切照旧，只是不往画面上推了。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="在线观众（在线榜）"
+      <SettingsGroup
+        icon="users" title="在线观众（在线榜）"
         desc="把观众榜常驻到画面上。榜单是两份合起来的：高能榜（在线且有过互动，有贡献值和名次）和在线用户（人在房间里就算，排名栏显示「-」）。合成之后仍然不等于观看人数 —— 挂着一直不动的纯潜水观众两边都不出现，榜上人数比实际观看人数少得多，别把它当在线人数用。"
       >
         <Row label="显示观众面板">
@@ -529,10 +526,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
           榜上没人（没连直播间、或者房间还没人互动）时整块自动隐藏，不会在画面上留空框。
           弹幕页右侧也能随时看到同一份名单。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card
-        title="画面适配"
+      <SettingsGroup
+        icon="video" title="画面适配"
         desc="OBS 浏览器源的宽高不一定是 16:9。拖成一条窄竖带时，弹幕、点歌面板、歌词、音色面板会各占一段、互不遮挡。"
       >
         <Row label="自动避让" hint="按你选的位置摆好之后实测各块占位，同一侧真的挨在一起才上下叠开；宽画面下不动任何东西">
@@ -542,9 +539,9 @@ export default function OverlayPage({ config, patch, notify }: Props) {
           宽度不到 640px（或高度不到 540px）时还会顺带把各块的宽度放开 —— 弹幕气泡不再按 1080p
           的宽度撑出画面，点歌面板、歌词、音色面板也会各自限定高度，给弹幕留地方。关掉它就严格照你选的位置摆，重叠也照放。
         </div>
-      </Card>
+      </SettingsGroup>
 
-      <Card title="样式">
+      <SettingsGroup icon="palette" title="样式">
         <div className="grid">
           <Select
             label="字体"
@@ -578,7 +575,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
         <div className="tip" style={{ marginTop: 12 }}>
           例子：<span className="mono">.cp-item {'{'} font-size: 20px; {'}'}</span>
         </div>
-      </Card>
+      </SettingsGroup>
     </div>
   )
 }
