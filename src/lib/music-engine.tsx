@@ -258,10 +258,30 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
    */
   const [ready, setReady] = React.useState(false)
 
+  /**
+   * 歌的音量。**本地 state 是权威**（跟视频音量一个路数）。
+   *
+   * 为什么不能直接读 config.music.volume：那份 config 是**渲染层的旧副本**。
+   * 改音量走的是 api.config.patch（直接 IPC），不经过 App 那份 config state，
+   * 主进程又只对 theme/overlay/general 广播 config:changed —— music 段不回流。
+   * 于是 activeVolume 永远读拖动前的旧值：下一次重渲染（音乐推一帧队列状态就够了）
+   * 滑块就被按回原位 —— 用户说的「拉动音量条会回弹」。
+   */
+  const musicVolumeCfg = Number.isFinite(Number(config?.music?.volume)) ? Number(config?.music?.volume) : 0.6
+  const [musicVolume, setMusicVolumeState] = React.useState(musicVolumeCfg)
+  /**
+   * 我们最后写进配置（或从别的窗口收到）的音量。
+   *
+   * 拿来分辨「配置回显」和「外部改动」：配置里那个值跟我们对不上，
+   * 说明它是慢了一拍的旧快照 —— 这时候不能照它走（照了就是回弹）。
+   */
+  const musicVolumeWrittenRef = React.useRef<number | null>(null)
   // 播放回调要读最新的音量/歌词状态，但这些值放进依赖会让 Audio 反复重新绑定。
   // 用 ref 取最新值，回调本身保持稳定。
-  const volumeRef = React.useRef(0.9)
-  volumeRef.current = Number.isFinite(Number(config?.music?.volume)) ? Number(config?.music?.volume) : 0.9
+  // **这个 ref 只能跟着本地 state 走**：以前每次渲染都拿 config 覆盖它，
+  // 而那份 config 是旧值 —— 换歌时又用旧音量起播。
+  const volumeRef = React.useRef(musicVolume)
+  volumeRef.current = musicVolume
   /** 视频的音量/静音（直接落在原生元素上，碰得到了） */
   const videoVolumeCfg = Number.isFinite(Number(config?.video?.volume)) ? Number(config?.video?.volume) : 0.8
   const videoMutedCfg = config?.video?.muted === true
@@ -703,10 +723,22 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, stampOf(state.current), ownsPlayback, loadVideo, playCurrent])
 
-  /* 音量随时可调，不用等重启 */
+  /* 音量随时可调，不用等重启（跟本地 state 走，不等配置回流） */
   React.useEffect(() => {
-    if (audioEl) audioEl.volume = gainOf(volumeRef.current)
-  }, [config?.music?.volume])
+    if (audioEl) audioEl.volume = gainOf(musicVolume)
+  }, [musicVolume])
+
+  /**
+   * 配置里的歌音量变了才跟上（首次加载配置时、或者别的窗口改了）。
+   *
+   * 但**只认跟我们自己写出去的那个值对得上的**：对不上说明它是慢了一拍的
+   * 旧快照（回显还没回来），照它走就是回弹 —— 这正是这次修的那个 bug。
+   */
+  React.useEffect(() => {
+    const written = musicVolumeWrittenRef.current
+    if (written !== null && Math.abs(musicVolumeCfg - written) > 1e-9) return
+    setMusicVolumeState(musicVolumeCfg)
+  }, [musicVolumeCfg])
 
   /**
    * 视频的声音。写进配置是为了「滑条是滑条」—— 拖到哪就停在哪，关掉重开也一样，
@@ -761,18 +793,27 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
     api.config.patch({ video: { muted: Boolean(v) } }).catch(() => {})
   }, [])
 
-  /** 歌的音量。也立刻落到元素上，别等配置回流（滑条要跟手） */
+  /**
+   * 歌的音量。也立刻落到元素上，别等配置回流（滑条要跟手）。
+   *
+   * **先改本地 state 再落盘**：只落盘不改本地的话，界面读的还是那份旧 config，
+   * 下一次重渲染就把滑块按回去（回弹）。
+   */
   const setMusicVolume = React.useCallback((v: number) => {
     const n = Math.min(1, Math.max(0, Number(v)))
     if (!Number.isFinite(n)) return
+    setMusicVolumeState(n)
     volumeRef.current = n
+    musicVolumeWrittenRef.current = n
     if (audioEl) audioEl.volume = gainOf(n)
     api.config.patch({ music: { volume: n } }).catch(() => {})
+    // 别的窗口也把音量改一下（浮窗里的播放器要跟着变小）
+    api.music.remote?.({ type: 'volume', v: n })
   }, [])
 
   /** 当前在播的是视频吗（video 非空 = 轮到 B 站视频了） */
   const onVideo = Boolean(video)
-  const activeVolume = onVideo ? videoVolume : Number.isFinite(Number(config?.music?.volume)) ? Number(config?.music?.volume) : 0.6
+  const activeVolume = onVideo ? videoVolume : musicVolume
   // 歌没有静音这一档（静音是给视频准备的），所以播歌时恒为 false
   const activeMuted = onVideo ? videoMuted : false
   const setActiveVolume = onVideo ? setVideoVolume : setMusicVolume
@@ -922,7 +963,18 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
   videoSeekToRef.current = videoSeekTo
   React.useEffect(() => {
     const off = api.music.onRemote?.((cmd) => {
-      if (!ownsPlaybackRef.current || !cmd) return
+      if (!cmd) return
+      // 音量：每个窗口都要跟着改（不然浮窗里的播放器还是旧音量）
+      if (cmd.type === 'volume') {
+        const n = Math.min(1, Math.max(0, Number((cmd as any).v)))
+        if (!Number.isFinite(n)) return
+        setMusicVolumeState(n)
+        volumeRef.current = n
+        musicVolumeWrittenRef.current = n
+        if (audioEl) audioEl.volume = gainOf(n)
+        return
+      }
+      if (!ownsPlaybackRef.current) return
       if (cmd.type === 'toggle') toggleRef.current()
       if (cmd.type === 'seek') videoSeekToRef.current(Number(cmd.sec) || 0)
     })

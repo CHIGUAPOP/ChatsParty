@@ -4816,6 +4816,24 @@ function testVideoQueue() {
   ok('点喇叭能一键静音', /volMute/.test(stage) && /onMuted/.test(stage) && /volMute/.test(read('src/components/ui.tsx')))
   ok('音量落配置（滑条是滑条：拖到哪停哪，重开也记得）', /video: \{\s*volume/.test(read('electron/store.cjs')) && /volume: number/.test(apiTs))
   ok('音量先改本地再落盘（受控于 IPC 回流的滑条会弹回去）', /setVideoVolume/.test(engine) && /api\.config\.patch\(\{ video: \{ volume: n \}/.test(engine))
+  // 「我拉动音量条会回弹」那次：歌的音量读的是渲染层那份**永远不更新**的
+  // config.music.volume（改歌的音量走 api.config.patch，不经过 App 那份 config state，
+  // 主进程也只对 theme/overlay/general 广播，music 段不回流）。
+  // 只要中间来一次重渲染（音乐推一帧队列状态就够），滑块就被按回旧位置。
+  // 修法两边都改：引擎给歌的音量建本地 state，组件记住自己发出去的值别被旧值按回去。
+  ok(
+    '歌的音量用本地 state（不再直接读那份不更新的 config.music.volume）',
+    /const \[musicVolume, setMusicVolumeState\] = React\.useState\(musicVolumeCfg\)/.test(engine) &&
+      /const activeVolume = onVideo \? videoVolume : musicVolume/.test(engine) &&
+      !/activeVolume = onVideo \? videoVolume : Number\.isFinite\(Number\(config\?\.music\?\.volume\)\)/.test(engine),
+  )
+  ok('歌的音量也先改本地再落盘（跟视频音量一个路数）', /setMusicVolumeState\(n\)/.test(engine) && /api\.config\.patch\(\{ music: \{ volume: n \}/.test(engine))
+  ok(
+    '滑块记住自己发出去的值（回显追上来之前不弹回去）',
+    /function useSliderValue/.test(read('src/components/ui.tsx')) &&
+      /pending\.current\.indexOf\(v\)/.test(read('src/components/ui.tsx')) &&
+      /useSliderValue\(value\)/.test(read('src/components/ui.tsx')),
+  )
 
   // ---- 浮窗也有音量/静音 ----
   ok('浮窗设置里有静音开关', /静音（视频声音）/.test(read('src/float/FloatShell.tsx')) && /musicMuted/.test(read('src/float/FloatShell.tsx')))

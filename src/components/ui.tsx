@@ -581,6 +581,61 @@ export function Select({
   )
 }
 
+/**
+ * 受控滑块显示的值。
+ *
+ * 受控值（父组件给的）是**异步回显**的：改一下要绕一趟 IPC 才回来，
+ * 回来之前它还是旧的。直接拿它渲染的话，松手之后只要中间夹着一次重渲染
+ * （别的状态变了、音乐推了一帧队列状态……），滑块就被按回旧位置再跳回来 ——
+ * 用户说的「拉动音量条会回弹」。
+ *
+ * 规矩：**我们设的值优先**。父组件回显之前一直显示我们设的；
+ * 回显的是别的值（外部真的改了，比如另一个窗口改了）才听它的。
+ *
+ * 回显可能乱序（连续拖动时旧值后到），所以发出去的值要记一份：
+ * 回显里出现的是自己发过的值 → 当回显处理，不按回去
+ * （跟 useDraftInput 的 pending 队列一个道理）。
+ */
+function useSliderValue(value: number) {
+  const [local, setLocal] = React.useState(value)
+  /** 用户正在拖 */
+  const dragging = React.useRef(false)
+  /** 我们最后发出的值（松手提交用它） */
+  const latest = React.useRef(value)
+  /** 已发出、还没回显的值（认得出自己的回显，也认得出乱序的旧回显） */
+  const pending = React.useRef<number[]>([])
+
+  React.useEffect(() => {
+    const v = Number(value)
+    if (!Number.isFinite(v)) return
+    const idx = pending.current.indexOf(v)
+    if (idx >= 0) {
+      // 这是我们自己发出去的值回来了（可能是乱序的旧值）—— 忽略，别把滑块按回去
+      pending.current.splice(idx, 1)
+      return
+    }
+    if (dragging.current) return
+    // 父组件给的是别的值：外部改动，照它走
+    latest.current = v
+    setLocal(v)
+  }, [value])
+
+  return {
+    /** 界面上该显示的值 */
+    shown: local,
+    /** 用户动过了：立刻显示，同时记下等回显 */
+    set: (v: number) => {
+      latest.current = v
+      pending.current.push(v)
+      if (pending.current.length > 8) pending.current.shift()
+      setLocal(v)
+    },
+    /** 最后发出的值 */
+    latest,
+    dragging,
+  }
+}
+
 export function Slider({
   value,
   onChange,
@@ -602,19 +657,12 @@ export function Slider({
 }) {
   // 拖动期间用本地值：受控值要经过一次异步 IPC 才回显，中间那一拍 React 会把
   // 滑块弹回旧位置，手感发涩。松手/键盘操作才真正提交
-  const [local, setLocal] = React.useState(value)
-  const dragging = React.useRef(false)
-  const latest = React.useRef(value)
-
-  React.useEffect(() => {
-    if (!dragging.current) setLocal(value)
-  }, [value])
+  const { shown, set: setShown, latest, dragging } = useSliderValue(value)
 
   const commit = () => {
     dragging.current = false
     onCommit?.(latest.current)
   }
-  const shown = dragging.current ? local : value
   const pct = ((shown - min) / (max - min)) * 100
   return (
     <div className="row" style={{ gap: 12 }}>
@@ -628,8 +676,7 @@ export function Slider({
         style={{ ['--slider-pct' as any]: `${pct}%` }}
         onChange={(e) => {
           const v = Number(e.target.value)
-          latest.current = v
-          setLocal(v)
+          setShown(v)
           onChange?.(v)
         }}
         onPointerDown={() => {
@@ -678,20 +725,14 @@ export function VolumeSlider({
   className?: string
 }) {
   // 拖动期间用本地值：受控值要绕一趟 IPC 才回显，中间那一拍滑块会弹回旧位置，手感发涩
-  const [local, setLocal] = React.useState(value)
-  const dragging = React.useRef(false)
-  const latest = React.useRef(value)
-
-  React.useEffect(() => {
-    if (!dragging.current) setLocal(value)
-  }, [value])
+  const { shown: raw, set: setShown, latest, dragging } = useSliderValue(value)
 
   const commit = () => {
     dragging.current = false
     onCommit?.(latest.current)
   }
 
-  const shown = Math.min(1, Math.max(0, dragging.current ? local : Number(value) || 0))
+  const shown = Math.min(1, Math.max(0, Number(raw) || 0))
   const pct = shown * 100
   return (
     <div className={`vslider${className ? ' ' + className : ''}`}>
@@ -706,8 +747,7 @@ export function VolumeSlider({
         style={{ ['--slider-pct' as any]: `${pct}%` }}
         onChange={(e) => {
           const v = Number(e.target.value)
-          latest.current = v
-          setLocal(v)
+          setShown(v)
           onChange?.(v)
         }}
         onPointerDown={() => {
@@ -752,12 +792,7 @@ export function SliderFit({
   title?: string
   ariaLabel?: string
 }) {
-  const [local, setLocal] = React.useState(value)
-  const dragging = React.useRef(false)
-  React.useEffect(() => {
-    if (!dragging.current) setLocal(value)
-  }, [value])
-  const shown = dragging.current ? local : value
+  const { shown, set: setShown, dragging } = useSliderValue(value)
   const pct = max > min ? ((shown - min) / (max - min)) * 100 : 0
   return (
     <input
@@ -772,7 +807,7 @@ export function SliderFit({
       style={{ ['--slider-pct' as any]: `${pct}%` }}
       onChange={(e) => {
         const v = Number(e.target.value)
-        setLocal(v)
+        setShown(v)
         onChange(v)
       }}
       onPointerDown={() => {

@@ -726,8 +726,8 @@ interface Bridge {
      */
     tickPush: (p: { key?: string; pos: number; dur: number; playing: boolean }) => void
     onTick: (cb: (p: { pos: number; dur: number; playing: boolean }) => void) => () => void
-    remote: (cmd: { type: 'toggle' } | { type: 'seek'; sec: number }) => void
-    onRemote: (cb: (cmd: { type: 'toggle' } | { type: 'seek'; sec: number }) => void) => () => void
+    remote: (cmd: { type: 'toggle' } | { type: 'seek'; sec: number } | { type: 'volume'; v: number }) => void
+    onRemote: (cb: (cmd: { type: 'toggle' } | { type: 'seek'; sec: number } | { type: 'volume'; v: number }) => void) => () => void
     /** 视频清晰度被改了：主进程喊一声，渲染层丢掉本地缓存的流并按新清晰度重取（进度接回原处） */
     onReload: (cb: () => void) => () => void
     play: () => Promise<MusicState>
