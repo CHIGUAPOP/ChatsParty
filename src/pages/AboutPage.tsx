@@ -188,7 +188,7 @@ export default function AboutPage({ config, patch, notify }: Props) {
             MIT License
           </Row>
           <Row label="开发" hint="本项目由 AI 辅助完成">
-            Hy4 preview 与 DeepSeek V4.1 Flash
+            Hy4 preview、DeepSeek V4.1 Flash 与 MiniMax M4
           </Row>
           <Row label="界面" hint="设计语言与动效令牌">
             Material 3 / Material 3 Expressive / Material 2
