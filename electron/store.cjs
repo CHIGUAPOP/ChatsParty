@@ -37,6 +37,7 @@ const DEFAULTS = {
     pitch: '+0Hz',
     stylePrompt: '用自然、轻快、亲切的口吻朗读直播弹幕，语速适中，咬字清晰。',
     enabled: true,
+    // 音量是「听感百分比」（滑块位置），不是数字增益
     volume: 0.9,
     maxLength: 60,
     minIntervalMs: 700,
@@ -330,6 +331,7 @@ const DEFAULTS = {
     autoPlay: true,
     // 128000 / 192000 / 320000
     br: 320000,
+    // 听感百分比：实际增益是它的平方（0.6 → 0.36）
     volume: 0.6,
     maxQueue: 20,
     // 同一个人多久才能再点一首，防止一个人刷满歌单
@@ -367,6 +369,7 @@ const DEFAULTS = {
    * 夹回最接近的一档（实测 html5 这条老接口大多只给 16 / 64，即 360P / 720P）。
    * 所以界面上要显示「实际拿到多少」，别让用户以为选了 1080P 就是 1080P。
    */
+  // 视频音量：听感百分比，实际增益是它的平方
   video: {
     volume: 0.8,
     muted: false,

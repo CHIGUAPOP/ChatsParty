@@ -259,7 +259,8 @@ async function main() {
   ok('元素在自动出声（原生 play，不等用户点）', Boolean(s1 && !s1.paused), s1 && s1.paused)
   ok('海报已经撤了（有真画面就别再垫封面）', Boolean(s1 && !s1.poster), s1 && s1.poster)
   ok('控件齐全：播停 + 音量 + 下一个（进度条单独查）', Boolean(s1 && s1.ctrlBtns >= 3 && s1.hasBar && s1.hasVolSlider), s1)
-  ok('音量落在元素上（默认 0.8）', Boolean(s1 && Math.abs(s1.volume - 0.8) < 0.01), s1 && s1.volume)
+  // 滑块位置 0.8 → 增益 0.8² = 0.64（音量是听感曲线，不是线性幅度）
+  ok('音量落在元素上（默认位置 0.8 → 增益 0.64）', Boolean(s1 && Math.abs(s1.volume - 0.64) < 0.02), s1 && s1.volume)
 
   console.log('[3] 拖进度 / 暂停继续 —— 全是原生行为')
   // 点进度条 25% 处：UI 用队列时长(8s)，目标是 2s
@@ -555,7 +556,8 @@ async function main() {
   const dragged = await DRAG('.vstage__vol input[type=range]', 0.35)
   const vol1 = await waitFor(async () => {
     const r = await run(main, VOL)
-    return r && Math.abs(r.volume - 0.35) < 0.06 ? r : null
+    // 位置 0.35 → 增益 0.35² ≈ 0.12
+    return r && Math.abs(r.volume - 0.1225) < 0.02 ? r : null
   }, 6000)
   ok('画面控件条上的音量滑条真能改视频音量', Boolean(dragged && vol1), vol1)
   await run(main, `(() => { const b = document.querySelector('.vstage__vol .vstage__btn'); if (b) b.click(); return Boolean(b) })()`)
@@ -578,7 +580,8 @@ async function main() {
     const dragged2 = await DRAG('.music-now__vol input[type=range]', 0.2)
     const vol2 = await waitFor(async () => {
       const r = await run(main, VOL)
-      return r && Math.abs(r.volume - 0.2) < 0.06 ? r : null
+      // 位置 0.2 → 增益 0.2² = 0.04
+      return r && Math.abs(r.volume - 0.04) < 0.01 ? r : null
     }, 6000)
     ok('点歌页正在播放里的音量滑条也能改视频音量', Boolean(dragged2 && vol2), vol2)
   }

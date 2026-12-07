@@ -2,6 +2,7 @@ import React from 'react'
 import { createPortal } from 'react-dom'
 import { resolveFace } from '../lib/faces'
 import { openUserSpace, userSpaceUrl } from '../lib/links'
+import { VOLUME_STEP } from '../lib/volume'
 
 /* --------------------------------- 图标 --------------------------------- */
 
@@ -647,6 +648,80 @@ export function Slider({
         {shown}
         {suffix || ''}
       </span>
+    </div>
+  )
+}
+
+/**
+ * 音量滑块。
+ *
+ * 和普通 Slider 的差别只有两处，但都很要紧：
+ *  1. **读数只有一个，而且是百分比**。以前音量滑块上同时挂着两个数字 ——
+ *     Slider 自己印一个原始值（0.6），调用方在旁边再印一个百分比（60%）。
+ *     在窄浮窗里两个还会叠成两行，看着像坏掉了一样（实测过）。
+ *  2. **步进 0.01**。低音区要能一格一格地细调：实测「得拉到 0.1 才不会被
+ *     音乐吵到」，0.05 一格根本不够用。
+ *
+ * 位置是「听感百分比」，实际增益是位置的平方（见 lib/volume.ts）。
+ */
+export function VolumeSlider({
+  value,
+  onChange,
+  onCommit,
+  disabled,
+  className,
+}: {
+  value: number
+  onChange?: (v: number) => void
+  onCommit?: (v: number) => void
+  disabled?: boolean
+  className?: string
+}) {
+  // 拖动期间用本地值：受控值要绕一趟 IPC 才回显，中间那一拍滑块会弹回旧位置，手感发涩
+  const [local, setLocal] = React.useState(value)
+  const dragging = React.useRef(false)
+  const latest = React.useRef(value)
+
+  React.useEffect(() => {
+    if (!dragging.current) setLocal(value)
+  }, [value])
+
+  const commit = () => {
+    dragging.current = false
+    onCommit?.(latest.current)
+  }
+
+  const shown = Math.min(1, Math.max(0, dragging.current ? local : Number(value) || 0))
+  const pct = shown * 100
+  return (
+    <div className={`vslider${className ? ' ' + className : ''}`}>
+      <input
+        className="slider"
+        type="range"
+        min={0}
+        max={1}
+        step={VOLUME_STEP}
+        value={shown}
+        disabled={disabled}
+        style={{ ['--slider-pct' as any]: `${pct}%` }}
+        onChange={(e) => {
+          const v = Number(e.target.value)
+          latest.current = v
+          setLocal(v)
+          onChange?.(v)
+        }}
+        onPointerDown={() => {
+          dragging.current = true
+        }}
+        onPointerUp={commit}
+        onKeyUp={() => {
+          if (!dragging.current) commit()
+        }}
+        onBlur={() => {
+          if (dragging.current) commit()
+        }}
+      />
+      <span className="vslider__val">{Math.round(pct)}%</span>
     </div>
   )
 }

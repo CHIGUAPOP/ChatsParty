@@ -1,5 +1,6 @@
 import React from 'react'
 import { api, AppConfig, FloatState, MusicQueueItem, MusicState } from './api'
+import { gainOf } from './volume'
 
 /**
  * 音乐播放引擎。
@@ -449,7 +450,7 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
         }
         pendingSeekRef.current = -1
       }
-      el.volume = Math.min(1, Math.max(0, videoVolumeRef.current))
+      el.volume = gainOf(videoVolumeRef.current)
       el.muted = videoMutedRef.current
       if (!autoPlay) {
         setVideoBuffering(false)
@@ -558,7 +559,7 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
         el.src = audio.url
         audioKey = key
         audioExpiresAt = Date.now() + (Number(audio.expiresIn) || 1200) * 1000
-        el.volume = volumeRef.current
+        el.volume = gainOf(volumeRef.current)
         bindAudio(el)
         if (from > 0) {
           try {
@@ -704,7 +705,7 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
 
   /* 音量随时可调，不用等重启 */
   React.useEffect(() => {
-    if (audioEl) audioEl.volume = volumeRef.current
+    if (audioEl) audioEl.volume = gainOf(volumeRef.current)
   }, [config?.music?.volume])
 
   /**
@@ -725,7 +726,7 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
   React.useEffect(() => {
     const el = videoEl
     if (!el) return
-    el.volume = Math.min(1, Math.max(0, videoVolume))
+    el.volume = gainOf(videoVolume)
     el.muted = videoMuted
   }, [videoVolume, videoMuted])
 
@@ -765,7 +766,7 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
     const n = Math.min(1, Math.max(0, Number(v)))
     if (!Number.isFinite(n)) return
     volumeRef.current = n
-    if (audioEl) audioEl.volume = n
+    if (audioEl) audioEl.volume = gainOf(n)
     api.config.patch({ music: { volume: n } }).catch(() => {})
   }, [])
 

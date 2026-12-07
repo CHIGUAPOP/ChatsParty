@@ -54,6 +54,7 @@ export interface AppConfig {
     cloneFile?: string
     stylePrompt: string
     enabled: boolean
+    /** 语音音量：滑块位置 0~1（听感百分比）。这一路由平台自己的 dB 曲线管，没走平方曲线 */
     volume: number
     maxLength: number
     minIntervalMs: number
@@ -247,6 +248,7 @@ export interface AppConfig {
     commands: string[]
     autoPlay: boolean
     br: number
+    /** 音乐音量：滑块位置 0~1（听感百分比），实际增益是它的平方（见 lib/volume.ts） */
     volume: number
     maxQueue: number
     perUserCooldownMs: number
@@ -265,7 +267,7 @@ export interface AppConfig {
   }
   /** B 站视频的声音（画面在官方内嵌播放器里，跨域碰不到它的音量） */
   video: {
-    /** 自己那一路音频的音量 0~1 */
+    /** 自己那一路音频的音量：滑块位置 0~1（听感百分比），实际增益是它的平方 */
     volume: number
     muted: boolean
     /**

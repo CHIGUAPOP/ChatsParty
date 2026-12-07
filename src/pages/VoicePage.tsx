@@ -9,6 +9,7 @@ import {
   Switch,
   TextArea,
   TextField,
+  VolumeSlider,
   useLiveSave } from '../components/ui'
 import { ToneTableEditor } from '../components/ToneTable'
 
@@ -397,9 +398,9 @@ export default function VoicePage({ config, patch, notify }: Props) {
       </SettingsGroup>
 
       <SettingsGroup icon="stop" title="节流与过滤">
-        <Row label={`音量 ${Math.round(t.volume * 100)}%`}>
+        <Row label="音量">
           <div style={{ width: 200 }}>
-            <Slider value={t.volume} min={0} max={1} step={0.05} onChange={(v) => set('volume', v)} />
+            <VolumeSlider value={t.volume} onChange={(v) => set('volume', v)} />
           </div>
         </Row>
         <Row label="单条最大字数">

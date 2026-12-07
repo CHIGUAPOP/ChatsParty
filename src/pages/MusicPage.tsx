@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, MusicAccount, MusicPlaylist, MusicSong } from '../lib/api'
-import { Button, SettingsGroup, Chip, Icon, Row, SectionTitle, Select, Slider, Switch, TextField, useLiveSave } from '../components/ui'
+import { Button, SettingsGroup, Chip, Icon, Row, SectionTitle, Select, VolumeSlider, Switch, TextField, useLiveSave } from '../components/ui'
 import VideoStage from '../components/VideoStage'
 import { useMusicPlayer } from '../lib/music-engine'
 import { VideoInfo } from '../lib/api'
@@ -406,19 +406,12 @@ export default function MusicPage({ config, patch, notify }: Props) {
           ) : (
             <Icon name="voice" size={18} />
           )}
-          <div style={{ width: 220 }}>
-            <Slider
-              value={video && videoMuted ? 0 : activeVolume}
-              min={0}
-              max={1}
-              step={0.05}
-              onChange={setActiveVolume}
-            />
-          </div>
-          <span className="music-now__volval">
-            {Math.round((video && videoMuted ? 0 : activeVolume) * 100)}%
-            {video ? '（视频）' : ''}
-          </span>
+          <VolumeSlider
+            className="music-now__volslider"
+            value={video && videoMuted ? 0 : activeVolume}
+            onChange={setActiveVolume}
+          />
+          {video ? <span className="music-now__volval">（视频）</span> : null}
         </div>
 
         {lrc.length > 0 && (

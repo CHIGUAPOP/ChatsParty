@@ -1896,7 +1896,13 @@ function testViewers() {
   // 播视频时这颗滑条必须调**视频**音量 —— 以前写死 music.volume，拖它对视频毫无作用
   ok(
     '音量也在这儿能调（跟着当前条目走：播视频时调的是视频音量）',
-    /Slider value=\{muted \? 0 : vol\}/.test(mc) && /const setVol = onVolume \|\| setActiveVolume/.test(mc),
+    /value=\{muted \? 0 : vol\}/.test(mc) && /const setVol = onVolume \|\| setActiveVolume/.test(mc),
+  )
+  ok(
+    '音量滑块上只挂一个读数（以前 Slider 印原始值、旁边又印百分比，窄浮窗里还叠成两行）',
+    /VolumeSlider/.test(mc) &&
+      !/mconsole__volval/.test(mc) &&
+      /vslider__val/.test(read('src/components/ui.tsx')),
   )
   ok(
     '调用方不再把滑条写死在 music.volume 上',
@@ -4754,9 +4760,21 @@ function testVideoQueue() {
   // config —— 等 config 回流的话这一下永远等不到，就是「滑条动了音量不动」那次事故。
   ok(
     '音量/静音直接落在原生元素上（且跟着本地 state 走，不等配置回流）',
-    /el\.volume = Math\.min\(1, Math\.max\(0, videoVolume\)\)/.test(engine) &&
+    /el\.volume = gainOf\(videoVolume\)/.test(engine) &&
       /el\.muted = videoMuted/.test(engine) &&
       /\}, \[videoVolume, videoMuted\]\)/.test(engine),
+  )
+  // 音量滑块是「听感百分比」，增益是位置的平方 —— 线性滑块两头都别扭：
+  // 上半段一推就吵，下半段又不够小（用户实测「得拉到 0.1 才不被音乐吵到」）。
+  // 这条钉住曲线本身，别哪天又退回线性。
+  const volLib = read('src/lib/volume.ts')
+  ok(
+    '音量走听感曲线（位置 0~1 → 增益是平方，低音区能到 -40dB）',
+    /export const VOLUME_CURVE = 2/.test(volLib) &&
+      /export function gainOf/.test(volLib) &&
+      /export function positionOf/.test(volLib) &&
+      /gainOf\(/.test(engine) &&
+      /gainOf\(/.test(read('src/App.tsx')) === false, // 语音那一路由平台自己的 dB 曲线管，不走这条
   )
 
   // ---- 跨窗口播放权 ----

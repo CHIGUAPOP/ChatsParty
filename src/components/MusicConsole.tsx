@@ -1,6 +1,6 @@
 import React from 'react'
 import { api } from '../lib/api'
-import { Button, Icon, Slider } from './ui'
+import { Button, Icon, VolumeSlider } from './ui'
 import VideoStage from './VideoStage'
 import { useMusicPlayer } from '../lib/music-engine'
 
@@ -171,10 +171,7 @@ export default function MusicConsole({
           ) : (
             <Icon name="voice" size={16} />
           )}
-          <div style={{ flex: 1 }}>
-            <Slider value={muted ? 0 : vol} min={0} max={1} step={0.05} onChange={setVol} />
-          </div>
-          <span className="mconsole__volval">{muted ? 0 : Math.round(vol * 100)}%</span>
+          <VolumeSlider className="mconsole__volslider" value={muted ? 0 : vol} onChange={setVol} />
         </div>
 
         {upcoming.length > 0 && (

@@ -191,7 +191,7 @@ export default function VideoStage({
               value={muted ? 0 : Math.min(1, Math.max(0, Number(volume)))}
               min={0}
               max={1}
-              step={0.05}
+              step={0.01}
               onChange={setVol}
               title="音量（拖动调整）"
               ariaLabel="音量"

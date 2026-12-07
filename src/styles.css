@@ -866,6 +866,30 @@ body {
   border-radius: var(--md-sys-shape-corner-full);
 }
 
+/* 音量滑块：读数只有一个百分比。
+   以前音量滑块上同时挂着两个数字 —— Slider 自己印一个原始值（0.6），
+   调用方在旁边再印一个百分比（60%），窄浮窗里两个还会叠成两行，看着像坏了。 */
+.vslider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vslider > .slider {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.vslider__val {
+  flex: 0 0 auto;
+  min-width: 34px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
 /* 颜色选择 */
 .swatch-row {
   display: flex;
@@ -1587,6 +1611,11 @@ body {
   font-size: 12px;
   color: var(--md-sys-color-on-surface-variant);
   font-variant-numeric: tabular-nums;
+}
+
+/* 「正在播放」卡片里的音量行：滑块定宽，读数在滑块内部 */
+.music-now__vol .vslider {
+  width: 220px;
 }
 
 .music-lyric {
@@ -2738,11 +2767,10 @@ body {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.mconsole__volval {
-  font-size: 11px;
-  min-width: 34px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+/* 音量滑块在控制台这一行要自己撑满（读数在滑块内部，不用另外占位） */
+.mconsole__vol .vslider {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .mconsole__queue {
