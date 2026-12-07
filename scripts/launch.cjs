@@ -28,7 +28,19 @@ function electronArgs() {
 }
 const MODE = args.includes('--dev') ? 'dev' : args.includes('--build') ? 'build' : 'prod'
 
-const log = (...a) => console.log('[ChatsParty]', ...a)
+/**
+ * 控制台会随着 .bat 一闪而过被带走，所以每一行都同时落盘一份。
+ * 排查「双击没反应」先看这个文件：%TEMP%\chatsparty-launch.log
+ * （日志里有时间戳、工作目录、退出码；文件不存在 = cmd 压根没跑到这里）
+ */
+const LOG_FILE = path.join(process.env.TEMP || process.env.TMPDIR || ROOT, 'chatsparty-launch.log')
+const log = (...a) => {
+  const line = `[ChatsParty] ${a.map((x) => (typeof x === 'string' ? x : String(x))).join(' ')}`
+  console.log(line)
+  try {
+    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${line}\n`)
+  } catch {}
+}
 const step = (n, total, text) => log(`(${n}/${total}) ${text}`)
 
 function run(cmd, cmdArgs, opts = {}) {
@@ -157,8 +169,48 @@ async function waitForPort(port, timeoutMs = 60000) {
 }
 
 /* ---------- 5. 启动 ---------- */
+/**
+ * 「双击了但什么都没发生」最常见的原因就是单实例锁：
+ * 已经有一个实例在跑（多半只是点×缩到托盘了），新进程拿不到锁会立刻退出、
+ * 退出码还是 0 —— 而 .bat 只在非 0 时才 pause，于是黑框一闪，看起来像"启动不了"。
+ * 这里给它一个专门的退出码，让 .bat 能停下来把话讲清楚。
+ */
+const EXIT_ALREADY_RUNNING = 3
+const EARLY_EXIT_MS = 2500
+
+/** 还在跑的 electron.exe（不含刚退出的那个）。非 Windows 不查，返回空。 */
+function otherElectronPids() {
+  if (process.platform !== 'win32') return []
+  try {
+    const r = spawnSync('tasklist', ['/FI', 'IMAGENAME eq electron.exe', '/NH'], {
+      encoding: 'utf8',
+    })
+    return String(r.stdout || '')
+      .split(/\r?\n/)
+      .map((line) => /^electron\.exe\s+(\d+)/i.exec(line.trim()))
+      .filter(Boolean)
+      .map((m) => m[1])
+  } catch {
+    return []
+  }
+}
+
+function reportEarlyExit() {
+  const others = otherElectronPids()
+  log('窗口刚起来就又退出了。')
+  if (others.length) {
+    log(`系统里还有 ${others.length} 个 electron.exe 在跑（PID ${others.join('、')}）—— 已经有一个实例了。`)
+    log('同一时间只允许开一个：去任务栏或右下角托盘找它，再点一次 start.bat 会把它顶到最前面。')
+    log('真要重开，先在任务管理器结束这些 electron.exe。')
+  } else {
+    log('没找到别的 electron.exe，更像是启动时自己崩了 —— 往上翻上面的报错。')
+  }
+}
+
 async function main() {
   log(`工作目录：${ROOT}`)
+  log(`node ${process.version} · ${process.execPath}`)
+  log(`参数：${args.length ? args.join(' ') : '(无)'}`)
   log(`启动模式：${MODE === 'dev' ? '开发（热更新）' : MODE === 'build' ? '仅构建' : '标准'}`)
 
   if (!ensureDeps()) process.exit(1)
@@ -174,6 +226,9 @@ async function main() {
   const electronBin = findElectron()
   const cleanEnv = { ...process.env }
   delete cleanEnv.ELECTRON_RUN_AS_NODE // 否则 Electron 会退化成纯 Node，不弹窗
+  // 有些工具会在会话里塞 NODE_OPTIONS=--require <shim>，Electron 会带着它启动然后直接崩
+  delete cleanEnv.NODE_OPTIONS
+  delete cleanEnv.ELECTRON_NO_ATTACH_CONSOLE
 
   const children = []
   const shutdown = () => {
@@ -216,8 +271,13 @@ async function main() {
     step(3, 3, '启动窗口...')
     const electron = spawn(electronBin, ['.'], { cwd: ROOT, stdio: 'inherit', env: cleanEnv })
     children.push(electron)
+    const t0 = Date.now()
     electron.on('exit', (code) => {
       if (vite) vite.kill()
+      if (Date.now() - t0 < EARLY_EXIT_MS && (code === 0 || code == null)) {
+        reportEarlyExit()
+        process.exit(EXIT_ALREADY_RUNNING)
+      }
       process.exit(code == null ? 0 : code)
     })
   } else {
@@ -229,7 +289,14 @@ async function main() {
       env: { ...cleanEnv, CP_PROD: '1' },
     })
     children.push(electron)
-    electron.on('exit', (code) => process.exit(code == null ? 0 : code))
+    const t0 = Date.now()
+    electron.on('exit', (code) => {
+      if (Date.now() - t0 < EARLY_EXIT_MS && (code === 0 || code == null)) {
+        reportEarlyExit()
+        process.exit(EXIT_ALREADY_RUNNING)
+      }
+      process.exit(code == null ? 0 : code)
+    })
   }
 }
 

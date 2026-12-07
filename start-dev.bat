@@ -3,6 +3,13 @@ chcp 65001 >nul
 title ChatsParty Launcher (Dev / Hot Reload)
 cd /d "%~dp0"
 
+rem ---- keep a trace: read %TEMP%\chatsparty-launch.log if the window vanishes ----
+set "LOGFILE=%TEMP%\chatsparty-launch.log"
+echo [%date% %time%] start-dev.bat cwd=%CD% >> "%LOGFILE%"
+
+rem ---- record inherited env ----
+echo [%date% %time%] env EARUN=[%ELECTRON_RUN_AS_NODE%] NODE_OPTIONS=[%NODE_OPTIONS%] >> "%LOGFILE%"
+
 where node >nul 2>nul
 if errorlevel 1 (
   if exist "C:\Program Files\nodejs\node.exe" set "PATH=%PATH%;C:\Program Files\nodejs"
@@ -12,12 +19,25 @@ if errorlevel 1 (
   echo.
   echo [ERROR] node.exe not found. Please install Node.js 18+ from https://nodejs.org
   echo.
+  echo [%date% %time%] ERROR node.exe not found >> "%LOGFILE%"
   pause
   exit /b 1
 )
 
 node scripts\launch.cjs --dev
 set EXITCODE=%ERRORLEVEL%
+echo [%date% %time%] exit=%EXITCODE% >> "%LOGFILE%"
+
+rem exit code 3 = another instance is already running (launcher printed the reason)
+if "%EXITCODE%"=="3" (
+  echo.
+  echo [INFO] ChatsParty is already running - see the message above.
+  echo        Only one copy can run at a time. Look for the tray icon,
+  echo        or end electron.exe in Task Manager before starting again.
+  echo.
+  pause
+  exit /b 0
+)
 
 if not "%EXITCODE%"=="0" (
   echo.
@@ -25,4 +45,6 @@ if not "%EXITCODE%"=="0" (
   echo.
   pause
 )
+rem ---- hold 5s even on clean exit: the window must never flash away ----
+if "%EXITCODE%"=="0" timeout /t 5 >nul
 exit /b %EXITCODE%

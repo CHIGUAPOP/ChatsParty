@@ -3821,10 +3821,17 @@ if (!gotSingleInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
+    // 这一行是排查「双击没反应」的唯一证据：老实例收到通知却没记日志，就说明它卡住了
+    if (log) log.info('[app] 收到二次启动，唤起已有窗口')
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore()
+      // 点×只是 hide 到托盘，这时窗口还在任务栏之外，得先让它回来再置前
+      if (!win.isVisible()) win.setSkipTaskbar(false)
       win.show()
+      // Windows 有前台锁：直接 focus 经常被系统忽略，用一次性置顶把它顶到最前面
+      win.setAlwaysOnTop(true)
       win.focus()
+      win.setAlwaysOnTop(false)
     }
   })
 
