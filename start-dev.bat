@@ -10,19 +10,20 @@ echo [%date% %time%] start-dev.bat cwd=%CD% >> "%LOGFILE%"
 rem ---- record inherited env ----
 echo [%date% %time%] env EARUN=[%ELECTRON_RUN_AS_NODE%] NODE_OPTIONS=[%NODE_OPTIONS%] >> "%LOGFILE%"
 
+rem NOTE: goto instead of if(...( ... )). %PATH% contains "Program Files (x86)" on many
+rem       machines, and the parenthesis breaks cmd's parser inside a parenthesized block.
 where node >nul 2>nul
-if errorlevel 1 (
-  if exist "C:\Program Files\nodejs\node.exe" set "PATH=%PATH%;C:\Program Files\nodejs"
-)
+if not errorlevel 1 goto :node_ok
+if exist "C:\Program Files\nodejs\node.exe" set "PATH=%PATH%;C:\Program Files\nodejs"
 where node >nul 2>nul
-if errorlevel 1 (
-  echo.
-  echo [ERROR] node.exe not found. Please install Node.js 18+ from https://nodejs.org
-  echo.
-  echo [%date% %time%] ERROR node.exe not found >> "%LOGFILE%"
-  pause
-  exit /b 1
-)
+if not errorlevel 1 goto :node_ok
+echo.
+echo [ERROR] node.exe not found. Please install Node.js 18+ from https://nodejs.org
+echo.
+echo [%date% %time%] ERROR node.exe not found >> "%LOGFILE%"
+pause
+exit /b 1
+:node_ok
 
 node scripts\launch.cjs --dev
 set EXITCODE=%ERRORLEVEL%
@@ -46,5 +47,6 @@ if not "%EXITCODE%"=="0" (
   pause
 )
 rem ---- hold 5s even on clean exit: the window must never flash away ----
-if "%EXITCODE%"=="0" timeout /t 5 >nul
+rem       ping instead of timeout: timeout refuses to run when stdin is redirected
+if "%EXITCODE%"=="0" ping -n 6 127.0.0.1 >nul
 exit /b %EXITCODE%

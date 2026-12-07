@@ -8,6 +8,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "node scripts/launch.cjs --dev",
+    "stop": "node scripts/stop.cjs",
     "launch": "node scripts/launch.cjs",
     "build:renderer": "node scripts/launch.cjs --build",
     "build": "vite build && electron-builder",
