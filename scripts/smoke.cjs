@@ -1275,11 +1275,15 @@ function testTray() {
 
   ok('默认点×是缩起来', readStoreDefaults().general?.closeToTray === true, readStoreDefaults().general)
   ok(
-    '点×被拦下来并把窗口藏起来',
-    /win\.on\('close'/.test(main) && /e\.preventDefault\(\)/.test(main) && /win\.hide\(\)/.test(main),
+    '点×被拦下来并缩到任务栏',
+    /win\.on\('close'/.test(main) && /e\.preventDefault\(\)/.test(main) && /win\.minimize\(\)/.test(main),
   )
+  // 用 minimize 而不是 hide：hide 之后窗口在任务栏里彻底消失，连缩略图都没有，
+  // 用户只能去托盘折叠区里翻 —— 那就是「人找不到了」。
+  ok('缩到任务栏而不是藏起来（任务栏按钮和缩略图一直在）', !/win\.hide\(\)/.test(main))
+  ok('已经在任务栏里再关一次 = 真退出', /win\.isMinimized\(\)\) return/.test(main))
   ok('配置里关掉这项就真退出', /general\?\.closeToTray === false\) return/.test(main))
-  ok('缩进去时把托盘建起来', /win\.hide\(\)[\s\S]{0,200}ensureTray\(\)/.test(main))
+  ok('缩进去时把托盘建起来', /win\.minimize\(\)[\s\S]{0,200}ensureTray\(\)/.test(main))
   ok('托盘菜单里有「退出」（不然就关不掉进程了）', /label: '退出'/.test(main))
   ok('有真退出的口子', /function quitApp\(\)/.test(main) && /quitting = true/.test(main))
   ok('点托盘图标能把界面找回来', /function showMainWindow\(\)/.test(main) && /tray\.on\('click'/.test(main))
@@ -1294,7 +1298,7 @@ function testTray() {
   ok('有托盘的端到端脚本', pkg.scripts['e2e:tray'] === 'electron scripts/e2e-tray.cjs', pkg.scripts['e2e:tray'])
   // 「点×之后窗口还在不在」静态断言证明不了，得真点一次
   const e2e = read('scripts/e2e-tray.cjs')
-  ok('e2e 真的点了一次 ×', /win\.close\(\)/.test(e2e) && /!w\.isVisible\(\)/.test(e2e))
+  ok('e2e 真的点了一次 ×', /win\.close\(\)/.test(e2e) && /isMinimized\(\)/.test(e2e))
 }
 
 /**

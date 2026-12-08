@@ -1,11 +1,11 @@
 'use strict'
 /**
- * 「关掉主界面 = 缩到托盘，后台继续收弹幕」的端到端验证。
+ * 「点× = 缩到任务栏，后台继续收弹幕」的端到端验证。
  *
- * 为什么单开一个脚本：托盘是**系统级**的，截图截不到、也没法比对图标长什么样，
- * 静态断言只能证明代码写了托盘，证明不了「点了×窗口还在不在」—— 而这条正是
- * 这个功能唯一重要的事（真把应用关了 = 弹幕断了，比没有这功能还糟）。
- * 所以这里在真主进程里真点一次 ×，量窗口的存活和可见性。
+ * 为什么单开一个脚本：任务栏与托盘都是**系统级**的，截图截不到、也没法比对图标长什么样，
+ * 静态断言只能证明代码写了这段，证明不了「点了×窗口还在不在、任务栏按钮还在不在」——
+ * 而这正是这个功能唯一重要的事（真把应用关了 = 弹幕断了，比没有这功能还糟）。
+ * 所以这里在真主进程里真点一次 ×，量窗口的存活、最小化状态和退出路径。
  *
  * 用法：npm run e2e:tray。用临时 userData，绝对不会碰真实配置。
  */
@@ -23,6 +23,15 @@ process.env.CP_PROD = '1'
 process.env.CP_E2E = '1'
 // 绝不占 12450：用户可能正开着真实例直播
 process.env.CP_OVERLAY_PORT = String(20000 + Math.floor(Math.random() * 20000))
+
+/**
+ * 两条「真的会退出」的路径都得真点一遍，而第一次退出就会把进程带走。
+ * 这里先拦一下 before-quit：窗口照关，进程留着，好把第二条路径也验完。
+ */
+let blockQuit = true
+app.on('before-quit', (e) => {
+  if (blockQuit) e.preventDefault()
+})
 
 let pass = 0
 let fail = 0
@@ -66,7 +75,7 @@ async function main() {
   const T = hook.tray
 
   console.log('[1] 默认：点×是缩起来，不是退出')
-  ok('默认开着缩托盘', hook.store.get().general?.closeToTray === true, hook.store.get().general)
+  ok('默认开着「缩到任务栏」', hook.store.get().general?.closeToTray === true, hook.store.get().general)
   ok('托盘图标文件找得到（打包后也要在）', Boolean(T.iconPath()) && fs.existsSync(T.iconPath()), T.iconPath())
 
   const win = await waitFor(() => {
@@ -77,50 +86,79 @@ async function main() {
 
   console.log('[2] 点一次 ×')
   win.close()
-  const hidden = await waitFor(() => {
+  const shrunk = await waitFor(() => {
     const w = T.mainWindow()
-    return w && !w.isDestroyed() && !w.isVisible() ? { alive: true } : null
+    return w && !w.isDestroyed() && w.isMinimized() ? { alive: true } : null
   }, 6000)
-  ok('窗口还在（进程没退出，弹幕还在收）', Boolean(hidden), hidden ? null : '窗口没了 = 真的退出了')
-  ok('窗口藏起来了（不是卡在前台）', Boolean(T.mainWindow() && !T.mainWindow().isVisible()))
+  ok('窗口还在（进程没退出，弹幕还在收）', Boolean(shrunk), shrunk ? null : '窗口没了 = 真的退出了')
+  ok('缩到任务栏了（任务栏按钮和缩略图还在）', Boolean(T.mainWindow() && T.mainWindow().isMinimized()))
   ok('托盘图标建起来了', T.icon() === true)
   ok('没走退出路径', T.quitting() === false)
 
-  console.log('[3] 从托盘把界面找回来')
-  T.show()
+  console.log('[3] 点任务栏图标（= 还原窗口）')
+  T.mainWindow().restore()
   const back = await waitFor(() => {
+    const w = T.mainWindow()
+    return w && !w.isDestroyed() && !w.isMinimized() && w.isVisible() ? { ok: true } : null
+  }, 6000)
+  ok('点任务栏图标界面回来了', Boolean(back))
+  ok('还是原来那个窗口（没重开一个）', T.mainWindow() === win)
+
+  console.log('[4] 从托盘把界面找回来')
+  T.show()
+  const back2 = await waitFor(() => {
     const w = T.mainWindow()
     return w && !w.isDestroyed() && w.isVisible() ? { ok: true } : null
   }, 6000)
-  ok('点托盘图标界面回来了', Boolean(back))
+  ok('点托盘图标界面回来了', Boolean(back2))
   ok('还是原来那个窗口（没重开一个）', T.mainWindow() === win)
 
-  console.log('[4] 关掉这项 = 点×就是真退出')
+  console.log('[5] 关掉这项 = 点×就是真退出')
   hook.store.patch({ general: { closeToTray: false } })
   ok('配置改过去了', hook.store.get().general?.closeToTray === false)
-  // 这一下是真的要退出（主窗口没了 → 整个应用退出），进程随即收摊，
-  // 所以断言挂在 closed 回调里同步打出来，别指望退出之后还有机会报结果
   const w2 = T.mainWindow()
-  await new Promise((resolve) => {
-    const done = (gone) => {
-      ok('关掉开关后点×真的关掉了窗口', gone === true)
-      resolve()
-    }
+  const closedBySetting = await new Promise((resolve) => {
+    const done = (gone) => resolve(gone === true)
     w2.once('closed', () => done(true))
     setTimeout(() => done(false), 4000)
     w2.close()
   })
+  ok('关掉开关后点×真的关掉了窗口', closedBySetting)
+
+  console.log('[6] 已经在任务栏里再关一次 = 真退出（任务栏右键「关闭窗口」走的就是这条）')
+  // 上一步把窗口关掉了，进程被 before-quit 拦着还在。重新开一个窗口来验第二条路径。
+  app.emit('activate')
+  const win3 = await waitFor(() => {
+    const w = T.mainWindow()
+    return w && !w.isDestroyed() && w.isVisible() ? w : null
+  }, 10000)
+  ok('新窗口开起来了', Boolean(win3))
+  if (win3) {
+    win3.minimize()
+    await waitFor(() => (T.mainWindow() && T.mainWindow().isMinimized()) || null, 4000)
+    ok('先缩到任务栏', Boolean(T.mainWindow() && T.mainWindow().isMinimized()))
+    const closedFromTaskbar = await new Promise((resolve) => {
+      const done = (gone) => resolve(gone === true)
+      win3.once('closed', () => done(true))
+      setTimeout(() => done(false), 4000)
+      win3.close()
+    })
+    ok('任务栏里再关一次 = 窗口真的关掉了（这次是真的退出）', closedFromTaskbar)
+  }
 }
 
 main()
   .then(async () => {
     console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
-    // 走到这里应用已经在退出（[4] 点了真的×），自己收尾，别等 Electron 的窗口逻辑。
+    // 收尾：把 before-quit 的拦截放开，让应用自己退干净
+    blockQuit = false
+    app.quit()
     // pipe 出去的 stdout 是异步的，直接 app.exit 会把最后几行吞掉 —— 先等它被读走
-    await wait(120)
+    await wait(200)
     app.exit(fail ? 1 : 0)
   })
   .catch((e) => {
     console.error('\n脚本异常：', e && e.stack ? e.stack : e)
+    blockQuit = false
     app.exit(1)
   })

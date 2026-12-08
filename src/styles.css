@@ -648,14 +648,21 @@ body {
 
 .field {
   position: relative;
-  flex: 1;
-  min-width: 160px;
+  /* 基准宽 160px，但允许被挤窄（min-width: 0）。
+     以前把 min-width 钉死在 160px，窄容器里这个字段不肯缩 ——
+     顶出容器右边 10px（点歌页的音质/清晰度那几行就是这么被切掉的）。 */
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .field__input,
 .field__select,
 .field__textarea {
   width: 100%;
+  /* 输入控件的固有最小宽度是「size 属性推出来的宽度」（select 是最长选项的宽度，
+     两者都不肯折行），不放开就会把外层的框顶宽、连带把旁边的按钮挤出容器。
+     放开后控件跟着容器走，选项文字由控件自己截断。 */
+  min-width: 0;
   font-family: inherit;
   font-size: 14px;
   color: var(--md-sys-color-on-surface);
@@ -5017,4 +5024,190 @@ html[data-style='m2'] .snackbar {
 /* 开关：M2 的轨道是圆角矩形，滑块是圆的（滑块那个 full 在上面的令牌里没动） */
 html[data-style='m2'] .switch {
   border-radius: 7px;
+}
+
+/* ==========================================================================
+   响应式：窗口拉到各种比例都要正常显示
+   ==========================================================================
+   窗口最小尺寸压到了 720×520（原来 960×640），窄的、扁的、方的都拉得出来。
+   下面几档按窗口宽度收留白、收导航栏、让设置行折行；矮屏单独一档把顶栏压矮，
+   把高度让给内容。原则是：宁可折行换行，也不要把控件挤出卡片。 */
+
+/* ---- 浮动标签不许顶出输入框 ----
+   标签是绝对定位的，文字一长就顶出框的右边（实测能超出 10px ——
+   「底部居中顶部居中左上右上左下右下位置」这种长标签就是这么被切掉的）。
+   框住它，多出来的部分用省略号收尾。 */
+.field__label {
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 歌词预览里的当前句不放大 ----
+   放大 1.06 倍会让整行的盒子比歌词框宽 3%、顶出框外（自检记成溢出）。
+   真实叠加层里画布大，这点外扩看不出来；预览框小，放大只会把字切掉，
+   所以预览里只提亮不放大。 */
+.lyric-stage .cp-lyric__line.is-cur {
+  transform: none;
+}
+
+/* ---- 音量条不许比它那一行还宽 ---- */
+.music-now__vol .vslider {
+  width: 220px;
+  max-width: 100%;
+}
+
+/* ---- 窄一点：留白收一档 ---- */
+@media (max-width: 1000px) {
+  .content {
+    padding: 8px 16px 32px;
+  }
+
+  .top-bar {
+    padding: 0 16px;
+    gap: 10px;
+  }
+
+  .top-bar__title {
+    font-size: 20px;
+  }
+}
+
+/* ---- 更窄：导航栏窄一档、顶栏压矮、副标题让位 ---- */
+@media (max-width: 860px) {
+  .nav-rail {
+    width: 68px;
+    flex-basis: 68px;
+    gap: 8px;
+    padding: 12px 0 10px;
+  }
+
+  .nav-rail__logo {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 4px;
+  }
+
+  .nav-rail__item {
+    width: 60px;
+    padding: 6px 0 4px;
+  }
+
+  .nav-rail__label {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+
+  .top-bar {
+    height: 60px;
+    flex-basis: 60px;
+    padding: 0 12px;
+  }
+
+  .top-bar__title {
+    font-size: 18px;
+  }
+
+  .top-bar__subtitle {
+    display: none;
+  }
+
+  .content {
+    padding: 8px 12px 28px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .row--setting {
+    gap: 12px;
+  }
+}
+
+/* ---- 窄到放不下：设置行折行，控件落到下一行而不是被切掉 ---- */
+@media (max-width: 760px) {
+  .row,
+  .row--setting {
+    flex-wrap: wrap;
+  }
+
+  .row__text {
+    flex: 1 1 200px;
+  }
+
+  .grid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  }
+
+  /* 发送横条：输入框占满一行，计数和按钮落到下一行 */
+  .composer-bar {
+    flex-wrap: wrap;
+  }
+
+  .composer-bar__input {
+    flex: 1 1 100%;
+  }
+}
+
+/* ---- 弹幕页：左右两栏在窄窗口里摞成上下 ----
+   右边那栏是定宽 360px 的（观众榜 / 礼物 / 音乐控制台），
+   窗口一窄就把左边的发送横条挤出去了 —— 发送键直接顶出横条 75px。
+   窄了就上下排：上面还是弹幕流水和发送条，下面那半给右栏。 */
+@media (max-width: 900px) {
+  .danmaku-page {
+    flex-direction: column;
+    padding: 8px 12px 16px;
+  }
+
+  .danmaku-side {
+    flex: 0 0 42%;
+    width: 100%;
+    min-width: 0;
+    /* 两栏摞起来之后，右栏要能被压到 42% 高 —— 里面三块（观众榜 / 礼物 / 控制台）
+       各自有 140px 的下限，不放开这个最小高度的话，整栏不肯缩、
+       顶出页面底部几百像素（弹幕一多就顶得更多）。放开后它自己内部滚。 */
+    min-height: 0;
+  }
+
+  .danmaku-main {
+    /* 同理：弹幕列表内容多高都不该把整栏撑开，列表自己滚 */
+    min-height: 0;
+  }
+}
+
+/* ---- 矮屏：顶栏让出高度给内容，导航栏也收紧 ----
+   导航栏是竖排的 7 个入口 + logo，实测要 500px 高。
+   窗口只有 481px 的可用高度时（最小尺寸 720×520 减去标题栏），
+   最后一个入口「OBS」会被切掉 19px —— 这里把间距和图标一起收一档。 */
+@media (max-height: 640px) {
+  .top-bar {
+    height: 56px;
+    flex-basis: 56px;
+  }
+
+  .top-bar__title {
+    font-size: 18px;
+  }
+
+  .nav-rail {
+    gap: 6px;
+    padding: 8px 0;
+  }
+
+  .nav-rail__logo {
+    width: 32px;
+    height: 32px;
+    margin-bottom: 2px;
+  }
+
+  .nav-rail__item {
+    padding: 4px 0 2px;
+  }
+
+  .nav-rail__icon {
+    width: 22px;
+    height: 22px;
+  }
 }

@@ -696,8 +696,10 @@ function createWindow() {
   win = new BrowserWindow({
     width: cfg.window?.width || 1180,
     height: cfg.window?.height || 780,
-    minWidth: 960,
-    minHeight: 640,
+    // 最小尺寸压得比较低：窗口得能拉到很窄很高、很宽很矮的各种比例，
+    // 里面的布局自己会适配（见 styles.css 末尾的窄屏/矮屏规则）。
+    minWidth: 720,
+    minHeight: 520,
     title: 'ChatsParty · 弹幕姬',
     backgroundColor: '#101014',
     autoHideMenuBar: true,
@@ -715,20 +717,30 @@ function createWindow() {
     store.patch({ window: { width: w, height: h } })
   })
 
-  // 点× = 缩到托盘。弹幕姬是要一直挂着收弹幕、念弹幕、放点歌的，主播点×多半只是
-  // 想把窗口收起来，不是想停掉。真退出走托盘图标上的「退出」（quitting 时不拦）。
+  // 点× = 缩到任务栏，后台继续跑。弹幕姬是要一直挂着收弹幕、念弹幕、放点歌的，
+  // 主播点×多半只是想把窗口收起来，不是想停掉。
+  //
+  // 为什么是 minimize 而不是 hide：hide 之后这个窗口在任务栏里**彻底消失** ——
+  // 连缩略图预览都没有，用户只能去托盘的折叠区里翻，等于「人找不到了」。
+  // minimize 则把任务栏按钮原样留着，鼠标移上去还有窗口缩略图，点一下就回来，
+  // 这才是正常软件的做法。
+  //
+  // 彻底退出：从任务栏图标上右键 → 「关闭窗口」。那时窗口已经是最小化状态，
+  // 下面那条 isMinimized() 会放它真的关掉（→ 'closed' → 整个应用退出）。
   win.on('close', (e) => {
     if (quitting) return
     if (store?.get()?.general?.closeToTray === false) return
+    // 已经缩在任务栏里又被关一次（任务栏右键「关闭窗口」）→ 这次是真要收摊，放行
+    if (win.isMinimized()) return
     e.preventDefault()
-    win.hide()
+    win.minimize()
     if (ensureTray() && !trayHinted) {
       trayHinted = true
       // 头一次缩进去得说一声，不然用户不知道上哪儿把窗口找回来
       try {
         tray.displayBalloon({
           title: 'ChatsParty',
-          content: '已缩到托盘，还在后台收弹幕。点图标恢复界面；要退出就在图标上点右键。',
+          content: '已缩到任务栏，还在后台收弹幕。点任务栏图标恢复界面；要退出就右键任务栏图标选「关闭窗口」。',
         })
       } catch {}
     }
@@ -3965,7 +3977,7 @@ if (!gotSingleInstanceLock) {
     if (log) log.info('[app] 收到二次启动，唤起已有窗口')
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore()
-      // 点×只是 hide 到托盘，这时窗口还在任务栏之外，得先让它回来再置前
+      // 点×只是缩到任务栏（上面已经 restore 过了），这时得把它显出来再置前
       if (!win.isVisible()) win.setSkipTaskbar(false)
       win.show()
       // Windows 有前台锁：直接 focus 经常被系统忽略，用一次性置顶把它顶到最前面
