@@ -90,7 +90,7 @@ const run = (w, code) => w.webContents.executeJavaScript(code)
 
 /** 滑块的当前值 + 读数（读数是用户真正看见的那个） */
 const READ = `(() => {
-  const input = document.querySelector('.music-now__vol input[type=range]')
+  const input = document.querySelector('.player__volslider input[type=range]')
   if (!input) return null
   const out = input.parentElement ? input.parentElement.querySelector('.vslider__val') : null
   return { value: input.value, readout: out ? (out.textContent || '').trim() : '' }
@@ -140,13 +140,13 @@ async function main() {
   )
   await wait(1200)
 
-  console.log('[1] 切到点歌页，找到「正在播放」里的音量滑块')
+  console.log('[1] 切到点歌页，找到播放器里的音量滑块')
   await run(
     win,
     `(() => { const items = [...document.querySelectorAll('.nav-rail__item')]; const t = items.find((x) => (x.textContent || '').includes('点歌')); if (t) t.click(); return Boolean(t) })()`,
   )
   const found = await waitFor(async () => run(win, READ), 10000)
-  ok('音量滑块在（点歌页「正在播放」卡片里）', Boolean(found), found)
+  ok('音量滑块在（点歌页播放器里）', Boolean(found), found)
   if (!found) {
     console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
     app.exit(fail > 0 ? 1 : 0)
@@ -154,7 +154,7 @@ async function main() {
   }
 
   console.log('[2] 拖到 70% —— 拖动中、松手后都得是 70%')
-  const dragged = await DRAG('.music-now__vol input[type=range]', 0.7)
+  const dragged = await DRAG('.player__volslider input[type=range]', 0.7)
   ok('拖动中滑块跟着手（70%）', Boolean(dragged && Math.abs(Number(dragged.during) - 0.7) < 1e-6), dragged)
   ok('松手后仍停在 70%（没有当场弹回）', Boolean(dragged && Math.abs(Number(dragged.afterUp) - 0.7) < 1e-6), dragged)
 
@@ -172,7 +172,7 @@ async function main() {
   ok('配置里的 music.volume = 0.7', Math.abs(Number(cfg) - 0.7) < 1e-6, cfg)
 
   console.log('[5] 再拖一次到 40% —— 连着拖也不能回弹（回显乱序的那条路）')
-  const dragged2 = await DRAG('.music-now__vol input[type=range]', 0.4)
+  const dragged2 = await DRAG('.player__volslider input[type=range]', 0.4)
   ok('第二次拖动中就是 40%', Boolean(dragged2 && Math.abs(Number(dragged2.during) - 0.4) < 1e-6), dragged2)
   await run(win, `window.chatsparty.music.next().catch(() => {})`)
   await wait(1500)

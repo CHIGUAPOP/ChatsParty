@@ -1543,88 +1543,6 @@ body {
   gap: 14px;
 }
 
-.music-now {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-}
-
-.music-now__cover {
-  flex: 0 0 auto;
-  width: 88px;
-  height: 88px;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface-container-highest);
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.music-now__cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.music-now__main {
-  flex: 1;
-  min-width: 0;
-}
-
-.music-now__title {
-  font-size: 18px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.music-now__sub {
-  font-size: 13px;
-  color: var(--md-sys-color-on-surface-variant);
-  margin-top: 2px;
-}
-
-.music-now__ctrl {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  flex-wrap: wrap;
-}
-
-.music-now__time {
-  font-size: 12px;
-  color: var(--md-sys-color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-}
-
-.music-now__tip {
-  font-size: 12px;
-  color: var(--md-sys-color-primary);
-}
-
-/* 正在播放卡片里的音量行：喇叭（视频时可点静音）+ 滑条 + 百分比 */
-.music-now__vol {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.music-now__volval {
-  font-size: 12px;
-  color: var(--md-sys-color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-}
-
-/* 「正在播放」卡片里的音量行：滑块定宽，读数在滑块内部 */
-.music-now__vol .vslider {
-  width: 220px;
-}
-
 .music-lyric {
   margin-top: 12px;
   padding: 10px 12px;
@@ -5053,8 +4971,7 @@ html[data-style='m2'] .switch {
 }
 
 /* ---- 音量条不许比它那一行还宽 ---- */
-.music-now__vol .vslider {
-  width: 220px;
+.player__volslider {
   max-width: 100%;
 }
 
@@ -5137,8 +5054,9 @@ html[data-style='m2'] .switch {
     flex: 1 1 200px;
   }
 
+  /* 窄了就一列：两列的格子太窄，里面的按钮反而会顶出去 */
   .grid {
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: 1fr;
   }
 
   /* 发送横条：输入框占满一行，计数和按钮落到下一行 */
@@ -5177,6 +5095,77 @@ html[data-style='m2'] .switch {
   }
 }
 
+/* ---- 极窄（480 左右）：导航栏只留图标，其余全收 ---- */
+@media (max-width: 600px) {
+  .nav-rail {
+    width: 52px;
+    flex-basis: 52px;
+    gap: 4px;
+    padding: 8px 0;
+  }
+
+  .nav-rail__logo {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 2px;
+  }
+
+  .nav-rail__item {
+    width: 48px;
+    padding: 6px 0 4px;
+  }
+
+  .nav-rail__label {
+    display: none;
+  }
+
+  .top-bar {
+    height: 48px;
+    flex-basis: 48px;
+    padding: 0 8px;
+    gap: 8px;
+  }
+
+  .top-bar__title {
+    font-size: 16px;
+  }
+
+  .content {
+    padding: 6px 8px 20px;
+  }
+
+  .card {
+    padding: 12px;
+  }
+
+  .row--setting {
+    gap: 8px;
+    padding: 8px 0;
+  }
+
+  /* 顶栏那一排：标题 + 播报胶囊 + 连接状态。宽度就这么多，
+     播报内容（正在念的那句）先让位 —— 只留圆点、跳过、清空，
+     完整内容在标题的悬浮提示里。 */
+  .speech-chip__text {
+    display: none;
+  }
+}
+
+/* ---- 窄卡片：分组头的操作区要能折行 ----
+   卡片进了两列布局之后，窗口还宽、卡片已经窄了 ——
+   按窗口宽度判断会漏掉这一种。操作区（按钮、下拉框）比卡片还宽时，
+   它会把旁边的东西顶出去（音色页的「自检」按钮就是这么跑出去的）。 */
+@container (max-width: 560px) {
+  .sgroup__head > * {
+    max-width: 100%;
+  }
+
+  .sgroup__head > div,
+  .sgroup__head .row {
+    flex-wrap: wrap;
+  }
+}
+
 /* ---- 矮屏：顶栏让出高度给内容，导航栏也收紧 ----
    导航栏是竖排的 7 个入口 + logo，实测要 500px 高。
    窗口只有 481px 的可用高度时（最小尺寸 720×520 减去标题栏），
@@ -5185,10 +5174,6 @@ html[data-style='m2'] .switch {
   .top-bar {
     height: 56px;
     flex-basis: 56px;
-  }
-
-  .top-bar__title {
-    font-size: 18px;
   }
 
   .nav-rail {
@@ -5211,3 +5196,431 @@ html[data-style='m2'] .switch {
     height: 22px;
   }
 }
+
+/* ---- 极矮（360 左右）：导航栏只留图标，不然最后一个入口会被切掉 ----
+   导航栏竖着排 7 个入口 + logo，带文字要 500px 高；
+   窗口只有 320px 可用高度时文字就得让位，只留图标才放得下。 */
+@media (max-height: 460px) {
+  .nav-rail__label {
+    display: none;
+  }
+
+  .nav-rail__item {
+    padding: 6px 0 4px;
+  }
+
+  .top-bar {
+    height: 44px;
+    flex-basis: 44px;
+  }
+
+  /* 发送横条在极矮的窗口里不要折行：折成两行要 113px 高，
+     把上头的弹幕列表挤成一条缝（列表反而溢出 14px）。
+     输入框自己缩窄就行，460px 宽还是放得下一句话。 */
+  .composer-bar {
+    flex-wrap: nowrap;
+  }
+
+  .composer-bar__input {
+    flex: 1 1 0;
+    min-width: 40px;
+  }
+}
+
+/* ==========================================================================
+   点歌页：正在播放 —— 按音乐播放器的样子做
+   ==========================================================================
+   点歌页原来把「正在播放」做成一张普通设置卡：封面 88px、两个按钮、进度只是一行字。
+   主播直播时最常做的就是「看现在放的是哪首、按一下暂停、拖一下音量」，
+   所以这一块单独拎出来做成播放器：封面、进度条、上一首/播放/下一首、音量、歌词。 */
+
+.player {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  padding: 18px 20px;
+  border-radius: var(--cp-radius-card);
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.player__cover {
+  flex: 0 0 auto;
+  width: 196px;
+  height: 196px;
+  border-radius: var(--cp-radius-card);
+  background: var(--md-sys-color-surface-container-highest);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--md-sys-color-on-surface-variant);
+  box-shadow: var(--cp-elev-2);
+}
+
+.player__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.player__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.player__head {
+  min-width: 0;
+}
+
+.player__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player__sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--md-sys-color-on-surface-variant);
+  margin-top: 4px;
+}
+
+.player__from {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+/* 进度条 */
+.player__bar {
+  margin-top: 2px;
+}
+
+.player__bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-highest);
+  overflow: hidden;
+}
+
+.player__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary);
+  transition: width 240ms linear;
+}
+
+.player__bar-time {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 传送控制 */
+.player__ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.player__btn {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  cursor: pointer;
+  transition:
+    background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    transform var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-medium);
+}
+
+.player__btn:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.player__btn:active {
+  transform: scale(var(--md-sys-motion-press));
+}
+
+.player__btn--main {
+  width: 56px;
+  height: 56px;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+
+.player__btn--main:hover {
+  background: var(--md-sys-color-primary);
+  filter: brightness(1.08);
+}
+
+.player__btn--mini {
+  width: 34px;
+  height: 34px;
+}
+
+.player__loading {
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.player__vol {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1 1 160px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.player__volslider {
+  flex: 0 1 200px;
+  min-width: 0;
+}
+
+/* 歌词 */
+.player__lyric {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--md-sys-color-surface-container-lowest);
+  max-height: 132px;
+  overflow: hidden;
+}
+
+.player__lyric-line {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 0.55;
+}
+
+.player__lyric-line.is-active {
+  opacity: 1;
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
+}
+
+/* 播放列表（播放器里的那份歌单） */
+.playlist {
+  display: flex;
+  flex-direction: column;
+}
+
+.playlist__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: 10px;
+}
+
+.playlist__row + .playlist__row {
+  border-top: 1px solid var(--cp-hairline);
+}
+
+.playlist__row.is-current {
+  background: var(--md-sys-color-secondary-container);
+}
+
+.playlist__idx {
+  flex: 0 0 auto;
+  width: 22px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.playlist__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.playlist__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--md-sys-color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlist__meta {
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlist__dur {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 窄窗口：播放器上下排，封面收小 */
+@media (max-width: 760px) {
+  .player {
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .player__cover {
+    width: 132px;
+    height: 132px;
+  }
+
+  .player__title {
+    font-size: 18px;
+  }
+}
+
+/* ---- 播放列表：应用内侧边抽屉 ---- */
+.drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+}
+
+.drawer__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  animation: drawer-fade 0.18s ease-out;
+}
+
+.drawer__panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--md-sys-color-surface-container);
+  border-left: 1px solid var(--md-sys-color-outline-variant);
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.32);
+  animation: drawer-slide 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes drawer-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawer-slide {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+/* 怕动的人就别让抽屉滑了（系统里关着动画时也照办） */
+@media (prefers-reduced-motion: reduce) {
+  .drawer__scrim,
+  .drawer__panel {
+    animation: none;
+  }
+}
+
+.drawer__head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px 10px 14px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.drawer__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.drawer__hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px;
+}
+
+.drawer__foot {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+/* 播放器上那个「打开播放列表」的键：角标写着后面还剩几首 */
+.player__btn--queue {
+  position: relative;
+}
+
+.player__badge {
+  position: absolute;
+  /* 角标不许凸出按钮外框（自检会记成溢出），就压在图标右上角 */
+  top: 1px;
+  right: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+

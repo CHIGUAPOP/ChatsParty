@@ -257,6 +257,113 @@ async function main() {
   )
   ok('被节流时回了「点太快啦」，不是一声不吭', Boolean(cooled), api.replies)
 
+  console.log('[7] 上一首：回到刚播过那首，那首放回队首')
+  // 前面几轮自动推进攒下了一批历史，先清干净，后面的断言才不含糊
+  let guard = 0
+  while (api.music.history() > 0 && guard++ < 40) {
+    api.music.prev()
+    await wait(80)
+  }
+  api.music.clear()
+  // 当前这首也推进掉：队列空着时入队才会自动开播（autoPlay 只在「当前没在播」时生效）
+  api.music.next()
+  await waitFor(() => (api.music.snapshot().current ? null : true), 5000)
+  // 换成长一点的音频：免得自动推进把历史搅乱
+  const LONG = silentWav(120)
+  api.music.setUrl(async (id) => ({
+    id: Number(id),
+    url: LONG,
+    br: 320000,
+    size: 0,
+    type: 'wav',
+    level: 'exhigh',
+    expiresIn: 1200,
+    md5: '',
+    downgraded: false,
+  }))
+  // 搜歌桩按关键词给两首不一样的歌
+  const mkSong = (id, name) => ({
+    id,
+    name,
+    artists: 'e2e',
+    album: '',
+    picUrl: '',
+    duration: 60000,
+    durationText: '1:00',
+    playable: true,
+    restricted: false,
+    fee: 0,
+    maxBr: 320000,
+  })
+  api.music.setSearch(async (kw) =>
+    String(kw || '').includes('乙曲') ? [mkSong(9202, '乙曲')] : [mkSong(9201, '甲曲')],
+  )
+  api.music.danmaku('点歌 甲曲', { uid: 91001, username: '甲' })
+  const sA = await waitFor(() => {
+    const s = api.music.snapshot()
+    return s.current && s.current.name === '甲曲' ? s : null
+  }, 15000)
+  ok('甲曲在播', Boolean(sA), api.music.snapshot() && api.music.snapshot().current)
+  // 等播放元素真的在放那段长音频：它放完之前不会有自动推进来搅乱历史
+  const aLong = await waitFor(async () => {
+    const r = await run(win, AUDIO)
+    return r && r.duration > 60 ? r : null
+  }, 15000)
+  ok('在放的是那段长音频（放完之前不会自动推进）', Boolean(aLong), aLong)
+  api.music.danmaku('点歌 乙曲', { uid: 91002, username: '乙' })
+  await waitFor(() => {
+    const s = api.music.snapshot()
+    return (s.items || []).some((x) => x.name === '乙曲') ? true : null
+  }, 15000)
+  // 手动切到下一首 → 甲曲进历史
+  api.music.next()
+  const sB = await waitFor(() => {
+    const s = api.music.snapshot()
+    return s.current && s.current.name === '乙曲' ? s : null
+  }, 10000)
+  ok('切到乙曲', Boolean(sB), api.music.snapshot() && api.music.snapshot().current)
+  // 回上一首：走渲染层那条路（顺带把 preload / api 的接线也验了）
+  const histBefore = api.music.history()
+  const prevRes = await run(
+    win,
+    `window.chatsparty.music.prev().then((s) => JSON.stringify({ cur: s && s.current && s.current.name, items: (s.items || []).map((x) => x.name) })).catch((e) => 'ERR ' + String(e))`,
+  )
+  console.log('  prev 返回：', prevRes)
+  await wait(900)
+  const sBack = api.music.snapshot()
+  ok('回到甲曲', Boolean(sBack.current && sBack.current.name === '甲曲'), {
+    cur: sBack.current && sBack.current.name,
+  })
+  ok('乙曲放回队首（等会儿还会再播一遍）', Boolean(sBack.items[0] && sBack.items[0].name === '乙曲'), (sBack.items || []).map((x) => x.name))
+  ok('历史里少了一条（甲曲被取走了）', api.music.history() === histBefore - 1, { before: histBefore, after: api.music.history() })
+  // 界面上也跟着换（渲染层确实收到了那一帧）
+  await run(
+    win,
+    `(() => { const t = [...document.querySelectorAll('.nav-rail__item')].find((x) => (x.textContent || '').includes('点歌')); if (t) t.click(); return Boolean(t) })()`,
+  )
+  await wait(900)
+  const title = await run(
+    win,
+    `(() => { const el = document.querySelector('.player__title'); return el ? (el.textContent || '').trim() : '' })()`,
+  )
+  ok('界面上正在播放的就是甲曲', String(title).includes('甲曲'), title)
+  // 把剩下的旧账也退干净（前面几轮自动推进攒的），再验「历史空了」那一档
+  let g2 = 0
+  while (api.music.history() > 0 && g2++ < 10) {
+    api.music.prev()
+    await wait(80)
+  }
+  ok('历史退干净了', api.music.history() === 0, api.music.history())
+  const curNow = api.music.snapshot().current
+  // 历史空了再按一次：不该乱动
+  await run(win, `window.chatsparty.music.prev()`)
+  await wait(600)
+  const sNone = api.music.snapshot()
+  ok('历史空了再按「上一首」= 原地不动', Boolean(sNone.current && curNow && sNone.current.qid === curNow.qid), {
+    cur: sNone.current && sNone.current.name,
+    was: curNow && curNow.name,
+  })
+
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
   app.exit(fail > 0 ? 1 : 0)
 }

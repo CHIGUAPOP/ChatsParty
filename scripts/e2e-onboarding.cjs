@@ -172,7 +172,8 @@ async function main() {
   )
   ok('主窗口 <html data-style=m2>', styleAttr === 'm2', styleAttr)
   const radiusM2 = await run(win, "getComputedStyle(document.querySelector('.card')).borderRadius")
-  ok('卡片圆角从 M3 的 12px 收到 4px', radiusM3 === '12px' && radiusM2 === '4px', { radiusM3, radiusM2 })
+  // M3 用的是 CP 样式的圆角（--cp-radius-card: 20px），M2 收到 4px
+  ok('卡片圆角从 M3 的 20px 收到 4px', radiusM3 === '20px' && radiusM2 === '4px', { radiusM3, radiusM2 })
 
   // 浮窗是独立渲染进程，主题得自己刷 —— 以前它压根没刷，一直是写死的深紫
   await run(win, 'window.chatsparty.float.open("danmaku")')

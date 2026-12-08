@@ -732,6 +732,8 @@ interface Bridge {
     onReload: (cb: () => void) => () => void
     play: () => Promise<MusicState>
     next: () => Promise<MusicState>
+    /** 回到上一首（主进程留着播过的那份底） */
+    prev: () => Promise<MusicState>
     remove: (index: number) => Promise<MusicState>
     clear: () => Promise<MusicState>
     onState: (cb: (s: MusicState) => void) => () => void

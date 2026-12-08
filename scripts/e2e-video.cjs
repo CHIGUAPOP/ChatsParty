@@ -568,22 +568,22 @@ async function main() {
   ok('控件条上的喇叭能静音视频', Boolean(muted1), muted1)
   await run(main, `(() => { const b = document.querySelector('.vstage__vol .vstage__btn'); if (b) b.click(); return Boolean(b) })()`)
 
-  // 点歌页「正在播放」卡片里那一块：以前写死 music.volume，播视频时完全没用
+  // 点歌页播放器里那一块：以前写死 music.volume，播视频时完全没用
   await run(
     main,
     `(() => { const items = [...document.querySelectorAll('.nav-rail__item')]; const t = items.find((x) => (x.textContent || '').includes('点歌')); if (t) t.click(); return Boolean(t) })()`,
   )
-  const onMusicPage = await waitFor(async () => run(main, `Boolean(document.querySelector('.music-now__vol input[type=range]'))`), 8000)
+  const onMusicPage = await waitFor(async () => run(main, `Boolean(document.querySelector('.player__volslider input[type=range]'))`), 8000)
   if (!onMusicPage) {
     console.log('  DEBUG 点歌页没渲染出音量行（跳过这一条）')
   } else {
-    const dragged2 = await DRAG('.music-now__vol input[type=range]', 0.2)
+    const dragged2 = await DRAG('.player__volslider input[type=range]', 0.2)
     const vol2 = await waitFor(async () => {
       const r = await run(main, VOL)
       // 位置 0.2 → 增益 0.2² = 0.04
       return r && Math.abs(r.volume - 0.04) < 0.01 ? r : null
     }, 6000)
-    ok('点歌页正在播放里的音量滑条也能改视频音量', Boolean(dragged2 && vol2), vol2)
+    ok('点歌页播放器里的音量滑条也能改视频音量', Boolean(dragged2 && vol2), vol2)
   }
 
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`)

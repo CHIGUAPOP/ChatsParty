@@ -36,6 +36,15 @@ const { FloatWindows, FLOAT_PANELS } = require('./float.cjs')
 const { ConfigStore, DEFAULTS: STORE_DEFAULTS } = require('./store.cjs')
 const { checkLatest } = require('./update.cjs')
 const pkg = require('../package.json')
+const { claimAppName } = require('./app-name.cjs')
+
+/**
+ * 自报家门（名字 + AUMID）。
+ *
+ * 放在文件最前面：setName 会影响 userData 的落点，必须在第一次 getPath 之前。
+ * 细节见 electron/app-name.cjs。
+ */
+claimAppName(app)
 
 // CP_PROD=1 可以在未打包时直接加载构建产物，方便验证生产路径
 const isDev = !app.isPackaged && process.env.CP_PROD !== '1'
@@ -306,13 +315,41 @@ function pushMusicState() {
   if (overlay) overlay.broadcast('music', snap)
 }
 
+/**
+ * 播过的歌留一份底 —— 「上一首」要从这儿取。
+ * 队列本身是「还没播的」，播完就 shift 掉了，不留底就再也回不去了。
+ */
+const musicHistory = []
+const MUSIC_HISTORY_MAX = 20
+
 /** 取下一首来播。没有就置空。换了条目，旧心跳就作废（不能拿去给新条目续播） */
 function musicAdvance() {
+  if (musicCurrent) {
+    musicHistory.push(musicCurrent)
+    while (musicHistory.length > MUSIC_HISTORY_MAX) musicHistory.shift()
+  }
   musicCurrent = musicQueue.shift() || null
   musicLastTick = null
   // 旧条目的流地址跟着作废（B 站流 URL 本身带签名时效，留着也是误导）
   musicStreamCache.clear()
   return musicCurrent
+}
+
+/**
+ * 回到上一首。队列是「还没播的」，播完就丢了 —— 所以要靠 musicHistory 那份底。
+ * 现在这首放回队首（它等会儿还会再播一遍），心跳和流缓存一起作废。
+ *
+ * 放在模块层是为了让 e2e 的钩子也能调它 —— 测试要的是同一套逻辑，不是复制一份。
+ */
+function musicPrev() {
+  const back = musicHistory.pop()
+  if (!back) return musicSnapshot()
+  if (musicCurrent) musicQueue.unshift(musicCurrent)
+  musicCurrent = back
+  musicLastTick = null
+  musicStreamCache.clear()
+  pushMusicState()
+  return musicSnapshot()
 }
 
 /* ------------------------ 网易云网页登录 ------------------------ */
@@ -574,17 +611,37 @@ function refreshEmoticons(force = false) {
  * B站图床有防盗链，界面这边（file:// 或 OBS 的 127.0.0.1）直接 <img src> 会拿到 403。
  * 统一由主进程带 Referer 抓回来转成 data: 地址，一个 URL 只抓一次。
  */
+/**
+ * 头像缓存落盘的位置。放在 userData 下，不进加密配置 ——
+ * 里面是 B 站公开头像，不是任何隐私数据。
+ */
+function facesCacheFile() {
+  return path.join(app.getPath('userData'), 'faces-cache.json')
+}
+
 function ensureFace(src) {
   if (!src || faceDispatched.has(src)) return
   faceDispatched.add(src)
-  if (!faces) faces = new FaceResolver()
+  if (!faces) faces = new FaceResolver({ cacheFile: facesCacheFile() })
+
+  // 上次抓到的先给界面：重启之后不用等网络，弹幕里的头像立刻就显示出来。
+  // 这一步是「还没拉取到就先用之前缓存的」的那份旧图。
+  const cached = faces.cached(src)
+  if (cached) {
+    send('live:face', { src, data: cached })
+    if (overlay) overlay.broadcast('face', { src, data: cached })
+  }
+
+  // 再去刷一次新的 —— 重新启动后才会有这个动作（faceDispatched 保证一个会话只刷一次）。
+  // 新的还没回来之前，界面显示的还是上面那份旧缓存；刷失败也保留旧的。
   faces
-    .resolve(src)
+    .refresh(src)
     .then((data) => {
       if (!data) {
         log?.warn('[face] 下载失败（图床防盗链或网络问题）', src.slice(0, 70))
         return
       }
+      if (data === cached) return
       send('live:face', { src, data })
       if (overlay) overlay.broadcast('face', { src, data })
     })
@@ -698,8 +755,8 @@ function createWindow() {
     height: cfg.window?.height || 780,
     // 最小尺寸压得比较低：窗口得能拉到很窄很高、很宽很矮的各种比例，
     // 里面的布局自己会适配（见 styles.css 末尾的窄屏/矮屏规则）。
-    minWidth: 720,
-    minHeight: 520,
+    minWidth: 480,
+    minHeight: 360,
     title: 'ChatsParty · 弹幕姬',
     backgroundColor: '#101014',
     autoHideMenuBar: true,
@@ -3308,6 +3365,9 @@ function registerIpc() {
     return musicSnapshot()
   })
 
+  /** 回到上一首（真身在 musicPrev） */
+  ipcMain.handle('music:prev', () => musicPrev())
+
   ipcMain.handle('music:remove', (_e, index) => {
     if (Number.isInteger(index) && index >= 0 && index < musicQueue.length) musicQueue.splice(index, 1)
     pushMusicState()
@@ -4262,6 +4322,16 @@ function bootstrap() {
             pushMusicState()
             return musicSnapshot()
           },
+          /** 「上一首」还能退回去几首（测试用它把旧账清干净再验那条路） */
+          history: () => musicHistory.length,
+          /** 回到上一首（跟界面上那个键是同一套逻辑） */
+          prev: () => musicPrev(),
+          /** 清空待播队列（测试用；真界面上是「清空队列」那个键） */
+          clear: () => {
+            musicQueue.length = 0
+            pushMusicState()
+            return musicSnapshot()
+          },
         }
       })(),
       /** 音色选择面板的队列。断言「台上画的那一帧」和「主进程排的队」是不是同一件事 */
@@ -4348,6 +4418,8 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   stopLive()
+  // 头像缓存落盘（防抖可能还没到点，退出时补一次）
+  if (faces) faces.save()
   if (overlay) overlay.stop()
   // 托盘不主动销毁的话，Windows 上退出后图标会挂一会儿才被系统清掉，
   // 看着就像「没退干净」

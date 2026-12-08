@@ -625,6 +625,23 @@ function checkOnboardingUpdateStyle() {
   ok('引导里能去申请 Key', onbSrc.includes('consoleUrl') && onbSrc.includes('去申请'))
   ok('引导里能直接切 Edge 免费嗓子', /provider: 'edge'/.test(onbSrc))
   ok('关于页能重开引导', /onboardingSeen: false/.test(aboutSrc))
+  // 自报家门：名字和 AUMID 都得是自己的（不设的话 Windows 上显示的是 electron）
+  const claimed = []
+  require('../electron/app-name.cjs').claimAppName({
+    setName: (n) => claimed.push(['name', n]),
+    setAppUserModelId: (id) => claimed.push(['aumid', id]),
+  })
+  ok(
+    '主进程自报家门：名字是 ChatsParty（通知/任务栏上别再显示 electron）',
+    claimed.some((x) => x[0] === 'name' && x[1] === 'ChatsParty'),
+    claimed,
+  )
+  ok(
+    'Windows 的 AUMID 和打包用的 appId 一致（不然安装版和开发版被当成两个应用）',
+    process.platform !== 'win32' ||
+      claimed.some((x) => x[0] === 'aumid' && x[1] === 'com.chatsparty.app'),
+    claimed,
+  )
 
   // ---- 检查更新 ----
   ok('版本比较：1.10.0 比 1.9.9 新', U.compareVersion('1.10.0', '1.9.9') === 1)
@@ -3454,6 +3471,7 @@ function testAccountPlaylist() {
   const preload = read('electron/preload.cjs')
   const apiTs = read('src/lib/api.ts')
   const page = read('src/pages/MusicPage.tsx')
+  const playerPanel = read('src/components/PlayerPanel.tsx')
   const widget = read('src/components/MusicWidget.tsx')
   const overlay = read('overlay/index.html')
 
@@ -3506,7 +3524,20 @@ function testAccountPlaylist() {
   ok('歌单行有随机播放按钮', /playPlaylist\(p, true, true\)/.test(page) && /随机播放/.test(page))
   ok('渲染层类型认 shuffle', /shuffle\?: boolean/.test(apiTs))
   ok('歌单条目在界面上标成「歌单「X」」而不是「谁点的」', /it\.source === 'playlist' \? ` · 歌单「\$\{it\.requester\}」`/.test(page))
-  ok('正在播放也分得清是歌单还是观众点的', /cur\.source === 'playlist' \? `来自歌单「\$\{cur\.requester \|\| '歌单'\}」`/.test(page))
+  ok('正在播放也分得清是歌单还是观众点的', /cur\.source === 'playlist'\s*\?\s*`来自歌单「\$\{cur\.requester \|\| '歌单'\}」`/.test(playerPanel))
+
+  // ---- 「上一首」这条通道 ----
+  ok(
+    '主进程留着播过的那份底（队列本身不留底，播完就丢）',
+    /const musicHistory = \[\]/.test(main) && /musicHistory\.push\(musicCurrent\)/.test(main),
+  )
+  ok(
+    '上一首：当前放回队首、历史那条提为当前',
+    /ipcMain\.handle\('music:prev'/.test(main) && /musicQueue\.unshift\(musicCurrent\)/.test(main) && /musicCurrent = back/.test(main),
+  )
+  ok('渲染层类型里认 prev', /prev: \(\) => Promise<MusicState>/.test(apiTs))
+  ok('预加载把 prev 接到 music:prev', /prev: \(\) => ipcRenderer\.invoke\('music:prev'\)/.test(preload))
+  ok('播放器上有「上一首」这个键', /api\.music\.prev\(\)/.test(playerPanel))
 
   // ---- OBS / 浮窗：待播列表别被歌单塞满 ----
   ok('预览组件把歌单条目过滤掉', /filter\(\(it\) => it\.source !== 'playlist'\)/.test(widget))
@@ -4237,6 +4268,52 @@ async function testFaces() {
   } finally {
     global.fetch = real
   }
+
+  // ---- 缓存落盘（跨进程）----
+  // 用户要求：头像要有缓存，重启后先用上次那份，新的还没拉到就顶着旧的。
+  const os = require('node:os')
+  const fsx = require('node:fs')
+  const pathx = require('node:path')
+  const dir = fsx.mkdtempSync(pathx.join(os.tmpdir(), 'cp-faces-'))
+  const file = pathx.join(dir, 'faces-cache.json')
+  const saved = new FaceResolver({ cacheFile: file })
+  const real2 = global.fetch
+  global.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'image/webp' },
+    arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+  })
+  try {
+    const url = 'https://i2.hdslb.com/bfs/face/persist.jpg'
+    await saved.resolve(url)
+    saved.save()
+    ok('头像缓存落盘了', fsx.existsSync(file))
+    // 换一个进程（新实例）读同一份文件
+    const reloaded = new FaceResolver({ cacheFile: file })
+    ok(
+      '重启后旧头像直接能用（不用等网络）',
+      reloaded.cached(url) === 'data:image/webp;base64,AQID',
+      reloaded.cached(url).slice(0, 40),
+    )
+    // 刷新失败时旧缓存要保住
+    global.fetch = async () => ({ ok: false, status: 403, headers: { get: () => 'text/html' } })
+    const fresh = await reloaded.refresh(url)
+    ok('刷新失败也不清掉旧缓存', fresh === '' && reloaded.cached(url) === 'data:image/webp;base64,AQID')
+  } finally {
+    global.fetch = real2
+    try {
+      fsx.rmSync(dir, { recursive: true, force: true })
+    } catch {}
+  }
+
+  // 主进程那一侧：先给缓存、再刷新；退出时落盘
+  const main = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8')
+  ok(
+    '主进程先把缓存的旧头像推给界面，再去刷新',
+    /faces\.cached\(src\)[\s\S]{0,400}faces[\s\S]{0,80}refresh\(src\)/.test(main),
+  )
+  ok('退出时把头像缓存落盘', /before-quit[\s\S]{0,400}faces\.save\(\)/.test(main))
 }
 
 /* --------------------------- 凭据与 Cookie --------------------------- */
@@ -4691,6 +4768,8 @@ function testVideoQueue() {
   const stage = read('src/components/VideoStage.tsx')
   const console_ = read('src/components/MusicConsole.tsx')
   const page = read('src/pages/MusicPage.tsx')
+  const playerPanel = read('src/components/PlayerPanel.tsx')
+  const qualityFile = read('src/lib/quality.ts')
   const css = read('src/styles.css')
   const apiTs = read('src/lib/api.ts')
   const preload = read('electron/preload.cjs')
@@ -4872,7 +4951,7 @@ function testVideoQueue() {
   }
   ok(
     '两处档位表逐行一致（取流模块 ↔ 界面下拉）',
-    qPairs(video) === qPairs(page) && qPairs(video) === '16:360P,32:480P,64:720P,74:720P60,80:1080P,116:1080P60,120:4K',
+    qPairs(video) === qPairs(qualityFile) && qPairs(video) === '16:360P,32:480P,64:720P,74:720P60,80:1080P,116:1080P60,120:4K',
   )
   ok(
     '清晰度改了旧的流当场作废（不缓存上一个清晰度的地址）',
@@ -4886,8 +4965,8 @@ function testVideoQueue() {
       /loadVideo\(cur, keyOf\(cur\), ownsPlaybackRef\.current && wasPlaying, Math\.floor\(Number\(at\) \|\| 0\)\)/.test(engine),
   )
   ok(
-    '正在播放的卡片写明实际那档（别让人以为选了 1080P 就是 1080P）',
-    /qualityText\(state\.streamQuality\)/.test(page) && /实际 \$\{qualityText/.test(page),
+    '正在播放的播放器写明实际那档（别让人以为选了 1080P 就是 1080P）',
+    /qualityText\(state\.streamQuality\)/.test(playerPanel) && /实际 \$\{qualityText/.test(playerPanel),
   )
 
   ok('控件平时藏着，鼠标移到画面上才出来', /\.vstage__ctrl \{[\s\S]{0,300}?opacity: 0;/.test(css) && /\.vstage:hover \.vstage__ctrl/.test(css))

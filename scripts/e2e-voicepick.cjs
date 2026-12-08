@@ -315,9 +315,18 @@ async function main() {
       const replied = await waitFor(() => replies.length > n)
       const said = lastReply()
       ok('B2 明确说了「被停用」，不是「已设为」', replied && said.includes('停用') && !said.includes('已设为'), said)
-      const p1 = await readPick(owin)
-      ok('B3 面板上也写明了没换成', p1.fail.includes('停用'), p1.fail)
-      ok('B4 没有把那条标成已绑定', !p1.rows.some((r) => r.picked), p1.rows)
+      // 面板在叠加层里，靠 WebSocket 推过去 —— 回执到了不代表画面已经刷了，等一下
+      let p1 = null
+      await waitFor(async () => {
+        const p = await readPick(owin)
+        if (p && p.fail) {
+          p1 = p
+          return true
+        }
+        return false
+      }, 5000)
+      ok('B3 面板上也写明了没换成', Boolean(p1 && String(p1.fail).includes('停用')), p1 && p1.fail)
+      ok('B4 没有把那条标成已绑定', !(p1 && p1.rows.some((r) => r.picked)), p1 && p1.rows)
       ok('B5 绑定记录里没多出东西', Object.keys(store.get().voiceBindings || {}).length === 0, store.get().voiceBindings)
       // 这条链路以前一个字都不记，出了问题只能靠猜
       const logFile = path.join(tmpUserData, 'chatsparty.log')

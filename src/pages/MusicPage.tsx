@@ -2,8 +2,11 @@ import React from 'react'
 import { api, AppConfig, MusicAccount, MusicPlaylist, MusicSong } from '../lib/api'
 import { Button, SettingsGroup, Chip, Icon, Row, SectionTitle, Select, VolumeSlider, Switch, TextField, useLiveSave } from '../components/ui'
 import VideoStage from '../components/VideoStage'
+import PlayerPanel from '../components/PlayerPanel'
+import PlaylistDrawer from '../components/PlaylistDrawer'
 import { useMusicPlayer } from '../lib/music-engine'
 import { VideoInfo } from '../lib/api'
+import { QUALITY_OPTIONS } from '../lib/quality'
 
 interface Props {
   config: AppConfig
@@ -16,29 +19,6 @@ const BR_OPTIONS = [
   { value: '192000', label: '较高 192k' },
   { value: '320000', label: '极高 320k' },
 ]
-
-/**
- * B 站视频清晰度（qn 码）。
- *
- * 跟 electron/bilibili/video.cjs 的 QUALITY_OPTIONS 是**镜像**，改一边要改另一边
- * （smoke 有断言盯着）。选哪一档不代表一定能拿到：服务端按视频本身有的清晰度
- * 和当前身份夹一次（实测这条老接口大多只给 360P / 720P），
- * 所以界面上另外显示「实际拿到多少」。
- */
-const QUALITY_OPTIONS = [
-  { value: '16', label: '360P' },
-  { value: '32', label: '480P' },
-  { value: '64', label: '720P' },
-  { value: '74', label: '720P60' },
-  { value: '80', label: '1080P' },
-  { value: '116', label: '1080P60' },
-  { value: '120', label: '4K' },
-]
-
-/** qn → 「720P」。认不出就空串（界面上不显示） */
-function qualityText(qn?: number) {
-  return QUALITY_OPTIONS.find((o) => o.value === String(qn || 0))?.label || ''
-}
 
 /** 逗号 / 顿号 / 换行分隔的一串触发词 → 数组（与 electron/store.cjs 的清洗规则一致） */
 function splitList(s: string): string[] {
@@ -63,35 +43,9 @@ function splitList(s: string): string[] {
  */
 export default function MusicPage({ config, patch, notify }: Props) {
   const m = config.music
-  const player = useMusicPlayer()
-  const {
-    state,
-    playing,
-    position,
-    duration,
-    loading: loadingUrl,
-    lrc,
-    lrcIndex,
-    toggle,
-    video,
-    videoPlaying,
-    videoElapsed,
-    videoDuration,
-    videoBuffering,
-    videoReady,
-    videoError,
-    videoElsewhere,
-    videoAttach,
-    videoVolume,
-    videoMuted,
-    setVideoVolume,
-    setVideoMuted,
-    activeVolume,
-    activeMuted,
-    setActiveVolume,
-    setActiveMuted,
-    videoSeekTo,
-  } = player
+  const { state } = useMusicPlayer()
+  // 播放列表收在右侧抽屉里：点播放器上的列表键滑出来，不占右栏的位置
+  const [drawerOpen, setDrawerOpen] = React.useState(false)
   // B 站视频点播：粘 BV 号或视频链接，先查出来再入队
   const [bvText, setBvText] = React.useState('')
   const [bvInfo, setBvInfo] = React.useState<VideoInfo | null>(null)
@@ -328,105 +282,10 @@ export default function MusicPage({ config, patch, notify }: Props) {
 
   return (
     <div className="music-page">
+      <PlayerPanel onOpenPlaylist={() => setDrawerOpen(true)} />
+
       <div className="music-cols">
         <div className="music-cols__main">
-          <SettingsGroup icon="play" title="正在播放" desc={cur ? (cur.source === 'playlist' ? `来自歌单「${cur.requester || '歌单'}」` : `${cur.requester || '主播'}点的`) : '队列空着的时候这里是空的'}>
-        <div className="music-now">
-          {!video && (
-            <div className="music-now__cover">
-              {cur?.picUrl ? <img src={cur.picUrl} alt="" /> : <Icon name="music" size={36} />}
-            </div>
-          )}
-          <div className="music-now__main">
-            <div className="music-now__title">
-              {video ? video.title : cur ? cur.name : '没有在播的歌'}
-              {/* 选了 1080P 也可能被 B 站夹成 720P —— 显示实际拿到的那档，别让人以为生效了 */}
-              {video && qualityText(state.streamQuality) && (
-                <Chip variant="gift">{`实际 ${qualityText(state.streamQuality)}`}</Chip>
-              )}
-            </div>
-            <div className="music-now__sub">
-              {video ? (video.up ? `UP：${video.up}` : 'B 站视频') : cur ? cur.artists : '搜一首，或者等观众在弹幕里点'}
-            </div>
-            <div className="music-now__ctrl">
-              <Button variant="filled" small onClick={toggle} icon={playing ? 'stop' : 'play'}>
-                {playing ? '暂停' : '播放'}
-              </Button>
-              <Button variant="outlined" small onClick={() => api.music.next()} icon="skip">
-                下一首
-              </Button>
-              <span className="music-now__time">
-                {video ? `${fmt(videoElapsed)} / ${fmt(video.duration)}` : `${fmt(position)} / ${cur ? cur.durationText || fmt(duration) : '0:00'}`}
-              </span>
-              {!video && loadingUrl && <span className="music-now__tip">取播放地址…</span>}
-            </div>
-          </div>
-        </div>
-
-        {/* 轮到 B 站视频时把画面摆出来（和弹幕功能区那块是同一个组件） */}
-        {video && (
-          <div className="music-video">
-            <VideoStage
-              bvid={video.bvid}
-              pic={video.pic}
-              playing={videoPlaying}
-              elapsed={videoElapsed}
-              duration={videoDuration || video.duration}
-              buffering={videoBuffering}
-              ready={videoReady}
-              error={videoError}
-              elsewhere={videoElsewhere}
-              videoAttach={videoAttach}
-              volume={videoVolume}
-              muted={videoMuted}
-              onVolume={setVideoVolume}
-              onMuted={setVideoMuted}
-              onToggle={toggle}
-              onNext={() => api.music.next()}
-              onSeek={videoSeekTo}
-            />
-          </div>
-        )}
-
-        {/*
-          音量跟着当前条目走：在播 B 站视频时这里是**视频音量**（以前写死 music.volume，
-          播着视频拖它却一点没变化 —— 视频的音量在 video.volume 上）。
-        */}
-        <div className="music-now__vol">
-          {video ? (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setVideoMuted(!videoMuted)}
-              title={videoMuted ? '取消静音' : '静音'}
-              aria-label={videoMuted ? '取消静音' : '静音'}
-            >
-              <Icon name={videoMuted ? 'volMute' : 'vol'} size={18} />
-            </button>
-          ) : (
-            <Icon name="voice" size={18} />
-          )}
-          <VolumeSlider
-            className="music-now__volslider"
-            value={video && videoMuted ? 0 : activeVolume}
-            onChange={setActiveVolume}
-          />
-          {video ? <span className="music-now__volval">（视频）</span> : null}
-        </div>
-
-        {lrc.length > 0 && (
-          <div className="music-lyric">
-            {lrc.slice(Math.max(0, lrcIndex - 2), lrcIndex + 6).map((l, i) => {
-              const realIndex = Math.max(0, lrcIndex - 2) + i
-              return (
-                <div key={realIndex} className={`music-lyric__line${realIndex === lrcIndex ? ' is-active' : ''}`}>
-                  {l.text}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </SettingsGroup>
 
           <SettingsGroup icon="search" title="点歌" desc="主播自己搜，或者让观众在弹幕里发「点歌 歌名」">
         <div className="row">
@@ -599,46 +458,13 @@ export default function MusicPage({ config, patch, notify }: Props) {
 
         <div className="tip" style={{ marginTop: 10 }}>
           视频画面直接播 B 站给的整条流 —— 暂停、进度、音量都是真控件。清晰度在下面的「点歌设置」里选，
-          实际能拿到哪一档由 B 站决定（这条老接口多数视频只给到 720P），正在播放的卡片上会写明实际那档。
+          实际能拿到哪一档由 B 站决定（这条老接口多数视频只给到 720P），播放器上会写明实际那档。
           会员 / 充电专属的视频拿不到地址，会提示并自动跳下一首。
         </div>
       </SettingsGroup>
 
         </div>
         <div className="music-cols__side">
-      <SettingsGroup icon="layers" title={`待播队列（${state.queued}）`} desc="观众点的和主播点的都在这里，按顺序播">
-        {state.items.length === 0 ? (
-          <div className="empty-state" style={{ padding: 18 }}>
-            还没有人点歌
-          </div>
-        ) : (
-          <div className="music-results">
-            {/* key 用 qid：同一条被点两次时 kind+id+at 可能撞上，React 会当成同一行 */}
-            {state.items.map((it, i) => (
-              <div key={it.qid ? `q${it.qid}` : `${it.kind || 'song'}-${it.id}-${it.at}`} className="music-result">
-                <span className="music-result__no">{i + 1}</span>
-                <div className="music-result__main">
-                  <span className="music-result__name">{it.name}</span>
-                  {it.kind === 'video' && <Chip variant="gift">B 站视频</Chip>}
-                  <span className="music-result__meta">
-                    {it.artists}
-                    {whoOf(it)}
-                  </span>
-                </div>
-                <span className="music-result__dur">{it.durationText}</span>
-                <button type="button" className="icon-btn" title="移除" onClick={() => api.music.remove(i)}>
-                  <Icon name="delete" size={18} />
-                </button>
-              </div>
-            ))}
-            <div className="row">
-              <Button variant="text" small onClick={() => api.music.clear()} icon="delete">
-                清空队列
-              </Button>
-            </div>
-          </div>
-        )}
-      </SettingsGroup>
 
       <SettingsGroup icon="settings" title="点歌设置" desc="接口是自己写的，不走第三方服务，也不需要登录">
         <Row label="开启弹幕点歌" hint="关掉之后观众发「点歌」不再响应">
@@ -764,6 +590,68 @@ export default function MusicPage({ config, patch, notify }: Props) {
       </SettingsGroup>
         </div>
       </div>
+
+      {/* 播放列表：应用内的右侧抽屉，点播放器上的列表键才滑出来 */}
+      <PlaylistDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="播放列表"
+        hint={cur ? `正在播这首，后面还有 ${state.queued} 首` : '还没有在播的歌'}
+        footer={
+          state.items.length > 0 ? (
+            <Button variant="text" small onClick={() => api.music.clear()} icon="delete">
+              清空队列
+            </Button>
+          ) : null
+        }
+      >
+        <div className="playlist">
+          {cur && (
+            <div className="playlist__row is-current">
+              <span className="playlist__idx">
+                <Icon name="play" size={13} />
+              </span>
+              <div className="playlist__main">
+                <span className="playlist__name">{cur.name}</span>
+                <span className="playlist__meta">
+                  {cur.artists}
+                  {whoOf(cur)}
+                </span>
+              </div>
+              <span className="playlist__dur">{cur.durationText}</span>
+            </div>
+          )}
+          {/* key 用 qid：同一条被点两次时 kind+id+at 可能撞上，React 会当成同一行 */}
+          {state.items.map((it, i) => (
+            <div
+              key={it.qid ? `q${it.qid}` : `${it.kind || 'song'}-${it.id}-${it.at}`}
+              className="playlist__row"
+            >
+              <span className="playlist__idx">{i + 1}</span>
+              <div className="playlist__main">
+                <span className="playlist__name">
+                  {it.name}
+                  {it.kind === 'video' && <Chip variant="gift">B 站视频</Chip>}
+                </span>
+                <span className="playlist__meta">
+                  {it.artists}
+                  {whoOf(it)}
+                </span>
+              </div>
+              <span className="playlist__dur">{it.durationText}</span>
+              <button type="button" className="icon-btn" title="移除" onClick={() => api.music.remove(i)}>
+                <Icon name="delete" size={18} />
+              </button>
+            </div>
+          ))}
+        </div>
+        {state.items.length === 0 && !cur && (
+          <div className="empty-state" style={{ padding: 18 }}>
+            还没有人点歌
+          </div>
+        )}
+      </PlaylistDrawer>
+
     </div>
   )
 }

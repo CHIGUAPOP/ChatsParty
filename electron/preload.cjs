@@ -101,6 +101,7 @@ const api = {
     onReload: (cb) => on('music:reload', cb),
     play: () => ipcRenderer.invoke('music:play'),
     next: () => ipcRenderer.invoke('music:next'),
+    prev: () => ipcRenderer.invoke('music:prev'),
     remove: (index) => ipcRenderer.invoke('music:remove', index),
     clear: () => ipcRenderer.invoke('music:clear'),
     onState: (cb) => on('music:state', cb),
