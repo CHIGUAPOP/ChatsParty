@@ -2,6 +2,7 @@ import React from 'react'
 import { api, AppConfig, LlmProvider, VoiceProfile, VoiceSearchHit } from '../lib/api'
 import { inspectKey, keySummary } from '../lib/keys'
 import { Button, SectionTitle, SettingsGroup, Row, Select, Slider, Switch, TextArea, TextField, useLiveSave } from '../components/ui'
+import VoiceManager from '../components/VoiceManager'
 
 interface Props {
   config: AppConfig
@@ -518,6 +519,7 @@ function DesignExpander({ config, patch, notify }: Props) {
 export default function VoicesPage({ config, patch, notify }: Props) {
   const p = config.voicePolicy || ({} as any)
   const [library, setLibrary] = React.useState<VoiceProfile[]>(config.voiceLibrary || [])
+  const [managerOpen, setManagerOpen] = React.useState(false)
   const [bindings, setBindings] = React.useState<Record<string, string>>(config.voiceBindings || {})
   const [keyword, setKeyword] = React.useState('')
   const [source, setSource] = React.useState('all')
@@ -607,11 +609,6 @@ export default function VoicesPage({ config, patch, notify }: Props) {
     }
   }
 
-  const removeProfile = async (id: string) => {
-    await api.voices.remove(id)
-    notify('已删除')
-  }
-
   // 绑定指向一条已经不在库里的音色 = 这个人只会听到默认音色。
   // 正常删除档案会顺手清掉绑定，出现孤儿说明配置某一步没走完，摆出来让主播能收拾。
   const orphanUids = Object.entries(bindings)
@@ -641,28 +638,6 @@ export default function VoicesPage({ config, patch, notify }: Props) {
       setClearing(false)
     }
   }
-
-  const toggleProfile = async (v: VoiceProfile) => {
-    await api.voices.save({ id: v.id, enabled: !v.enabled })
-  }
-
-  /**
-   * 把这条音色设成全局默认。
-   * 语音页那个「音色」下拉列的是平台自带的音色，自己注册进库的压根不在里面 ——
-   * 这里补上那条路，否则就是「明明有这个音色却换不过去」。
-   */
-  const useAsDefault = async (v: VoiceProfile) => {
-    try {
-      await api.voices.useAsDefault(v.id)
-      notify(`默认音色已换成「${v.name}」`)
-    } catch (e: any) {
-      notify(String(e?.message || e), true)
-    }
-  }
-
-  /** 这条音色是不是正在当全局默认（提供方 + 音色都对上才算） */
-  const isDefault = (v: VoiceProfile) =>
-    config.tts?.provider === v.platform && String(config.tts?.voice || '') === String(v.voice || '')
 
   const set = (k: string, val: unknown) => patch({ voicePolicy: { [k]: val } })
 
@@ -838,68 +813,36 @@ export default function VoicesPage({ config, patch, notify }: Props) {
         </div>
       </SettingsGroup>
 
-      <SettingsGroup icon="users" title="观众可绑定的名单" desc={`共 ${library.length} 个音色，${boundCount} 人已绑定。只有这里注册过的音色才会用对应的平台，其余回落全局默认。`}>
+      <SettingsGroup
+        icon="users"
+        title="观众可绑定的名单"
+        desc={'共 ' + library.length + ' 个音色，' + boundCount + ' 人已绑定。只有这里注册过的音色才会用对应的平台，其余回落全局默认。'}
+        actions={
+          <Button variant="tonal" small icon="playlist" onClick={() => setManagerOpen(true)}>
+            管理音色
+          </Button>
+        }
+      >
         {orphanUids.length > 0 && (
           <div className="tip tip--warn" style={{ marginBottom: 12 }}>
-            有 {orphanUids.length} 条绑定指向已经不在库里的音色（uid {orphanUids.slice(0, 3).join('、')}），这些人现在只会听到默认音色。
+            {'有 ' + orphanUids.length + ' 条绑定指向已经不在库里的音色（uid ' + orphanUids.slice(0, 3).join('、') + '），这些人现在只会听到默认音色。'}
             <div style={{ marginTop: 8 }}>
               <Button variant="tonal" small onClick={clearOrphans} disabled={clearing} icon="delete">
-                {clearing ? '清理中…' : `清理失效绑定（${orphanUids.length}）`}
+                {clearing ? '清理中…' : '清理失效绑定（' + orphanUids.length + '）'}
               </Button>
             </div>
           </div>
         )}
-        {library.length === 0 ? (
-          <div className="row__hint">还没有注册音色。在上面搜一个，点「注册」加进来。</div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {library.map((v) => {
-              const users = Object.entries(bindings)
-                .filter(([, pid]) => pid === v.id)
-                .map(([uid]) => uid)
-              return (
-                <div key={v.id} className="row" style={{ gap: 8 }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600 }}>
-                      {v.name}
-                      {v.mimoMode === 'design' && (
-                        <span className="row__hint" style={{ marginLeft: 6 }}>
-                          （MiMo 文字设计音色）
-                        </span>
-                      )}
-                    </div>
-                    <div className="row__hint mono" style={{ fontSize: 12 }}>
-                      {SOURCE_LABEL[v.platform] || v.platform}
-                      {v.voice ? ` · ${v.voice}` : ''}
-                      {users.length ? ` · ${users.length} 人使用中` : ''}
-                    </div>
-                    {v.designPrompt && (
-                      <div className="row__hint" style={{ fontSize: 12, marginTop: 2 }}>
-                        描述：{v.designPrompt.slice(0, 60)}
-                      </div>
-                    )}
-                  </div>
-                  <Switch value={v.enabled !== false} onChange={() => toggleProfile(v)} />
-                  <Button variant="text" small onClick={() => test({ profileId: v.id })} disabled={!!testingId} icon="play">
-                    试听
-                  </Button>
-                  <Button
-                    variant="tonal"
-                    small
-                    onClick={() => useAsDefault(v)}
-                    disabled={isDefault(v)}
-                    icon="check"
-                  >
-                    {isDefault(v) ? '已是默认' : '设为默认'}
-                  </Button>
-                  <Button variant="text" small onClick={() => removeProfile(v.id)} icon="delete">
-                    删除
-                  </Button>
-                </div>
-              )
-            })}
+        <div className="voice-summary">
+          <div className="voice-summary__row">
+            <span className="voice-summary__num">{library.length}</span> 个音色 · 
+            <span className="voice-summary__num">{boundCount}</span> 人在用 · 
+            <span className="voice-summary__num">{library.filter((v) => v.enabled === false).length}</span> 个已停用
           </div>
-        )}
+          <div className="row__hint" style={{ fontSize: 12 }}>
+            在上面搜一个平台音色，点「注册」加进库里。库里已有的点右上角「管理音色」打开面板：能按名字 / 音色 id 搜，勾选多个之后一次启用、停用、解绑或删除。
+          </div>
+        </div>
       </SettingsGroup>
 
       <DesignExpander config={config} patch={patch} notify={notify} />
@@ -971,6 +914,15 @@ export default function VoicesPage({ config, patch, notify }: Props) {
           />
         </div>
       </SettingsGroup>
+
+      <VoiceManager
+        open={managerOpen}
+        onClose={() => setManagerOpen(false)}
+        library={library}
+        bindings={bindings}
+        tts={config.tts}
+        notify={notify}
+      />
     </div>
   )
 }

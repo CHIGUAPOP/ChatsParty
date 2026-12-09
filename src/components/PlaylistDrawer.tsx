@@ -1,4 +1,5 @@
-import React from 'react'
+﻿import React from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './ui'
 
 interface Props {
@@ -33,7 +34,9 @@ export default function PlaylistDrawer({ open, onClose, title, hint, footer, chi
 
   if (!open) return null
 
-  return (
+  // 挂到 body 上：页面容器带着入场动画的 transform，会把 fixed 定位的抽屉困在页面那一格里，
+  // 抽屉既盖不住顶栏、也伸不到窗口右边。portal 之后它贴着窗口边。
+  return createPortal(
     <div className="drawer" role="dialog" aria-label={title}>
       <div className="drawer__scrim" onClick={onClose} />
       <aside className="drawer__panel">
@@ -48,6 +51,7 @@ export default function PlaylistDrawer({ open, onClose, title, hint, footer, chi
         <div className="drawer__body">{children}</div>
         {footer ? <footer className="drawer__foot">{footer}</footer> : null}
       </aside>
-    </div>
+    </div>,
+    document.body,
   )
 }

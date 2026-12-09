@@ -120,6 +120,7 @@ async function main() {
   checkMusicOverlay()
   checkOverlayLayout()
   checkM3eLayer()
+  checkVoiceManager()
   await checkEmoticons()
   checkStoreMerge()
   checkCommands()
@@ -5084,6 +5085,42 @@ function checkM3eLayer() {
     const m = /\.side-card--paid \{[\s\S]{0,120}?min-height: (\d+)px;/.exec(css)
     ok('右侧栏三块的下限容得下整两行', Boolean(m) && Number(m[1]) >= 160, m && m[1])
   }
+}
+
+
+/* ------------------------- 音色管理面板 ------------------------- */
+
+function checkVoiceManager() {
+  console.log('\n[28] 正在使用的音色：管理面板')
+  const root = path.join(__dirname, '..')
+  const read = (p) => (fs.existsSync(path.join(root, p)) ? fs.readFileSync(path.join(root, p), 'utf8') : '')
+  const panel = read('src/components/VoiceManager.tsx')
+  const page = read('src/pages/VoicesPage.tsx')
+  const css = read('src/styles.css')
+  const ui = read('src/components/ui.tsx')
+  const pkg = read('package.json')
+
+  ok('有独立的管理面板组件', panel.length > 0 && /export default function VoiceManager/.test(panel))
+  ok('能搜（名字 / 音色 id / 平台 / 归属人一起找）', /function haystack/.test(panel) && /v\.name/.test(panel) && /v\.voice/.test(panel) && /v\.platform/.test(panel) && /v\.ownerName/.test(panel))
+  ok('有搜索框', /vmodal__search/.test(panel))
+  ok('能多选', /vmodal__pick/.test(panel) && /setPicked/.test(panel))
+  ok('有全选', /toggleAll/.test(panel))
+  ok('批量启用', /batchEnable/.test(panel) && /enabled: true/.test(panel))
+  ok('批量停用', /batchDisable/.test(panel) && /enabled: false/.test(panel))
+  ok('批量解绑', /batchUnbind/.test(panel) && /api\.voices\.unbind/.test(panel))
+  ok('批量删除', /batchDelete/.test(panel) && /api\.voices\.remove/.test(panel))
+  ok('删除要点两下（先变成确认删除）', /confirmBatch/.test(panel) && /确认删除/.test(panel))
+  ok('四种筛选（全部 / 有人用 / 没人用 / 已停用）', /有人用/.test(panel) && /没人用/.test(panel) && /已停用/.test(panel))
+  ok('Esc 能关掉面板', /key === 'Escape'/.test(panel))
+  ok('每条能试听', /api\.voices\.test/.test(panel))
+  ok('能设为全局默认', /api\.voices\.useAsDefault/.test(panel))
+  ok('能改名', /api\.voices\.save\(\{ id: v\.id, name \}\)/.test(panel))
+  ok('面板有样式', /\.vmodal \{/.test(css) && /\.vmodal__row \{/.test(css) && /\.vmodal__bulkacts \{/.test(css))
+  ok('窄窗口下面板铺满', /@media \(max-width: 620px\)/.test(css))
+  ok('有个改名用的铅笔图标', /edit:/.test(ui))
+  ok('音色页改用摘要 + 入口，不再摊长列表', /管理音色/.test(page) && /voice-summary/.test(page) && !/人使用中/.test(page))
+  ok('页面挂着这个面板', /<VoiceManager/.test(page))
+  ok('有配套的端到端脚本', fs.existsSync(path.join(root, 'scripts/e2e-voicemanager.cjs')) && /e2e:voicemanager/.test(pkg))
 }
 
 main().catch((e) => {

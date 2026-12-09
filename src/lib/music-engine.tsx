@@ -572,8 +572,23 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
       setPosition(from)
       // 只有真的走到「创建播放器」这一步，才可能由 el.onerror 接管；取链接失败时它还该是 null
       let el: HTMLAudioElement | null = null
+      /**
+       * 这条是不是**已经被换掉了**（取链接那几秒里又切了歌，或者刚按了「上一首」）。
+       *
+       * 这道检查是「上一首」能用的关键：换歌时新链接会把上一条正在播的 play() 打断，
+       * 打断就是一次报错 —— 而报错分支会跳下一首。于是「上一首」按下去，
+       * 刚回到的那首立刻又被推走，用户看到的就是「按了等于没按」。
+       *
+       * 被换掉的那条就该闭嘴：不碰播放器、不改 playingId、不提示、不动队列。
+       */
+      const superseded = () => playingId !== key
+      let dropped = false
       try {
         const audio = await api.music.url(item.id)
+        if (superseded()) {
+          dropped = true
+          return
+        }
         el = audioEl || new Audio()
         audioEl = el
         el.src = audio.url
@@ -590,9 +605,18 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
         }
         if (autoPlay) {
           await el.play()
+          if (superseded()) {
+            dropped = true
+            return
+          }
           setPlaying(true)
         }
       } catch (e: any) {
+        // 报错多半是被换掉的那条在报错（它的 play() 被打断了）—— 那不是故障，别跳歌
+        if (superseded()) {
+          dropped = true
+          return
+        }
         playingId = 0
         setPlaying(false)
         // 媒体加载失败会同时触发 el.onerror，那边已经提示并跳下一首了 —— 这里别再跳一次，否则一次失败跳两首
@@ -602,7 +626,8 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
         // 自动播放被拦时歌是好的，跳走反而莫名其妙
         if (!/自动播放/.test(msg)) api.music.next()
       } finally {
-        setLoading(false)
+        // 被换掉的那条别去关新条目的 loading 灯
+        if (!dropped) setLoading(false)
       }
     },
     [bindAudio],

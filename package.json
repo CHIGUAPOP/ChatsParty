@@ -24,6 +24,7 @@
     "e2e:tray": "electron scripts/e2e-tray.cjs",
     "e2e:fallback": "electron scripts/e2e-fallback.cjs",
     "e2e:voicepick": "electron scripts/e2e-voicepick.cjs",
+    "e2e:voicemanager": "electron scripts/e2e-voicemanager.cjs",
     "e2e:launchpad": "electron scripts/e2e-launchpad.cjs",
     "e2e:panels": "electron scripts/e2e-panels.cjs",
     "e2e:video": "electron scripts/e2e-video.cjs",
