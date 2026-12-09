@@ -1,5 +1,6 @@
 import React from 'react'
 import { createPortal } from 'react-dom'
+import '../md3e-loader.css'
 import { resolveFace } from '../lib/faces'
 import { openUserSpace, userSpaceUrl } from '../lib/links'
 import { VOLUME_STEP } from '../lib/volume'
@@ -343,9 +344,75 @@ export function Button({
       disabled={disabled}
       type="button"
     >
-      {icon && <Icon name={icon} size={18} />}
+      {icon && <Icon name={icon} size={20} />}
       {children}
     </button>
+  )
+}
+
+/* -------------------------------- 按钮组 -------------------------------- */
+
+/**
+ * M3E 的 connected button group（分段按钮的继任者）。
+ *
+ * 用在「互斥选择」上：开关表达的是开/关，按钮组表达的是「哪一个」。
+ * 形状全在 CSS 里（.btn-group），这里只负责无障碍语义：role=group + aria-pressed。
+ */
+export function ButtonGroup({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: { value: string; label: string; icon?: string }[]
+  onChange: (v: string) => void
+}) {
+  return (
+    <div className="btn-group" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          className="btn-group__btn"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+        >
+          {o.icon && <Icon name={o.icon} size={20} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/* ------------------------------- 加载指示器 ------------------------------- */
+
+/**
+ * M3E 的 LoadingIndicator：形状在 7 个官方 MaterialShapes 之间循环变形，外层匀速转。
+ * 短等待（< 5 秒）用它，不要再拿「检测中…」这种文字顶替 —— 文字读不出来「在转」。
+ * 几何与时序全在 md3e-loader.css 里。
+ */
+export function LoadingIndicator({
+  size = 'md',
+  contained,
+  label = '加载中',
+}: {
+  size?: 'sm' | 'md'
+  contained?: boolean
+  label?: string
+}) {
+  return (
+    <span
+      className={`cp-loader${size === 'sm' ? ' cp-loader--sm' : ''}${contained ? ' cp-loader--contained' : ''}`}
+      role="status"
+      aria-label={label}
+    >
+      <svg className="cp-loader__svg" viewBox="0 0 100 100" aria-hidden>
+        <path className="cp-loader__path" />
+      </svg>
+    </span>
   )
 }
 

@@ -711,9 +711,6 @@ function showMainWindow() {
   if (win.isMinimized()) win.restore()
   if (!win.isVisible()) win.show()
   win.focus()
-  // 不指望 show 事件：窗口是「最小化 + 隐藏」时 restore 出来不一定发 show，
-  // 托盘图标就撤不掉了。这里显式撤一次
-  destroyTray()
 }
 
 function ensureTray() {
@@ -735,7 +732,7 @@ function ensureTray() {
   return tray
 }
 
-/** 窗口回来之后托盘图标就不该在了 —— 用户要的是「关掉窗口才出现」，不是一直挂在那儿 */
+/** 只在真退出时撤掉托盘图标 —— 用户要的是常驻在右下角，不是关掉窗口才出现 */
 function destroyTray() {
   if (!tray) return
   try {
@@ -791,8 +788,8 @@ function createWindow() {
   // 主播点×多半只是想把窗口收起来，不是想停掉。
   //
   // 窗口**不留任务栏按钮**（hide 而不是 minimize）：留一个最小化的窗口在任务栏里，
-  // 看着像「还开着」却点不出内容，反而像界面卡死了。收进托盘后只剩右下角那颗图标，
-  // 窗口一回来图标就销毁 —— 用户要的是「关掉窗口才出现」，不是一直挂在那儿。
+  // 看着像「还开着」却点不出内容，反而像界面卡死了。托盘图标是常驻的（启动就建），
+  // 窗口收起来、叫回来它都一直在右下角。
   //
   // 彻底退出：右键托盘图标 → 「退出」（quitApp）。
   win.on('close', (e) => {
@@ -815,10 +812,6 @@ function createWindow() {
     }
   })
 
-  // 窗口一显示出来，托盘图标就没用了 —— 关掉窗口才出现，窗口回来就收走。
-  // restore 也要接：窗口是「最小化 + 隐藏」时 restore 出来不一定发 show
-  win.on('show', () => destroyTray())
-  win.on('restore', () => destroyTray())
 
   // 浮窗是个常驻小窗，它开着的时候「所有窗口都关了」这个信号永远等不到 ——
   // 结果就是主界面关了、进程还在后台跑，任务栏里又看不见。所以主窗口没了就整个退出。
@@ -2945,15 +2938,14 @@ function registerIpc() {
       send('config:notice', { messages: secretNotes })
     }
     // 叠加层设置改了要立刻推给已连接的 OBS 页面。
-    // 主题风格也算 —— 主窗口切到 M2 之后，OBS 里不能还挂着 M3 的圆角。
-    if (patch && (patch.overlay || patch.theme) && overlay) {
-      overlay.broadcast('config', { ...next.overlay, themeStyle: next.theme?.style === 'm2' ? 'm2' : 'm3' })
+    if (patch && patch.overlay && overlay) {
+      overlay.broadcast('config', { ...next.overlay })
     }
     /**
      * 外观类改动要回灌给所有窗口。
      *
      * 发起 patch 的那个窗口靠返回值自己更新了，但**别的窗口不会** —— 浮窗是独立
-     * 渲染进程，主窗口换主题色/切 M2/改关窗行为时它那边完全不知道，得等下次重开
+     * 渲染进程，主窗口换主题色/改关窗行为时它那边完全不知道，得等下次重开
      * 才读到新值。这里补一发广播。
      *
      * 只广播这几类：文本输入框有自己的本地草稿（useDraftInput），
@@ -4025,8 +4017,7 @@ async function ensureOverlay(port) {
     overlay = new OverlayServer(port)
     overlay.configProvider = () => {
       const c = store.get()
-      // 叠加层也得跟着界面风格走：主窗口切成 M2，OBS 里还是 M3 就太割裂了
-      return { ...c.overlay, themeStyle: c.theme?.style === 'm2' ? 'm2' : 'm3' }
+      return { ...c.overlay }
     }
     overlay.faceProvider = () => (faces ? [...faces.cache].map(([src, data]) => ({ src, data })) : [])
     overlay.musicProvider = () => musicSnapshot()
@@ -4221,6 +4212,8 @@ function bootstrap() {
   // 视频 CDN 的防盗链头要在任何媒体请求发出去之前装好
   installVideoRefererHeader()
   createWindow()
+  // 托盘图标常驻：启动就建，窗口回来也不撤（用户点名要它一直挂在右下角）
+  ensureTray()
 
   // TTS 缓存：同一套音色 + 同一句话只合成一次，TTL 内复用。
   // 目录放在 userData 下（不在项目里），也不会被仓库/Git 带上。

@@ -185,10 +185,6 @@ export default function DanmakuPage({ config, patch, notify, events, status, onO
               {/* 桌面浮窗的总开关搬到「画面 → 桌面浮窗」那一页了 ——
                   发送设置是给弹幕用的，浮窗是画面输出的事，混在一起不好找。 */}
               <div className="composer-panel__divider">桌面浮窗</div>
-              <div className="composer-panel__hint">
-                每个区域右上角有条白色小横杠，点一下就把那一块弹出成浮窗；点浮窗右上角的 ×
-                （或点弹出的「收回」）就收回来。
-              </div>
               <div className="row" style={{ marginTop: 10, gap: 10 }}>
                 <Button variant="tonal" small icon="panels" onClick={onOpenFloatPage}>
                   浮窗开关与外观

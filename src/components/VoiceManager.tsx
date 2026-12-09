@@ -421,7 +421,7 @@ export default function VoiceManager({ open, onClose, library, bindings, tts, no
 
         <div className="vmodal__foot">
           <span className="row__hint">
-            停用的音色不会出现在观众的搜索结果里；删除会连同用它的观众的绑定一起清掉。
+            停用后观众搜不到；删除会连带清掉绑定。
           </span>
           <Button variant="tonal" small onClick={onClose}>
             关闭

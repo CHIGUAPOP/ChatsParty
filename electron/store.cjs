@@ -138,10 +138,8 @@ const DEFAULTS = {
     seed: '#6750A4',
     mode: 'dark',
     contrast: 0,
-    // 动效方案：standard = 克制（基线 M3 观感），expressive = M3E 弹簧 + 位移表达
+    // 动效方案：expressive = M3E 弹簧（默认），standard = 几乎不过冲的平静档
     motion: 'expressive',
-    // 界面风格：m3 = Material 3（默认），m2 = Material 2（方角、重阴影、少染色）
-    style: 'm3',
   },
   overlay: {
     enabled: true,

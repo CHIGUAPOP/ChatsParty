@@ -1,11 +1,11 @@
 'use strict'
 /**
- * 新手引导 / 检查更新 / M2 风格 —— 真起一个实例验。
+ * 新手引导 / 检查更新 / M3E 设计系统 —— 真起一个实例验。
  *
  * 这几件事静态断言证明不了：
  *   · 引导是不是**真的在全新配置下自动弹出来**，点「跳过这一步」是不是真的往下走
  *   · 走完之后 onboardingSeen 有没有真的落盘（不然下次又弹）
- *   · 切到 M2 之后 <html data-style> 和真实圆角是不是变了
+ *   · M3E 的形状令牌在不在位、主题模式切了之后浮窗跟不跟着变
  *   · 浮窗（独立渲染进程）有没有跟着一起变 —— 它以前压根不刷主题
  *   · 开发模式下自动检查更新应当直接跳过（源码跑不该被提示"有新版本"）
  *
@@ -163,17 +163,39 @@ async function main() {
   const seen2 = await waitFor(() => api.store.get().general?.onboardingSeen === true, 5000)
   ok('全部跳过同样记成已看过', Boolean(seen2))
 
-  console.log('[5] M2 风格：主窗口与浮窗一起变')
-  const radiusM3 = await run(win, "getComputedStyle(document.querySelector('.card')).borderRadius")
-  await run(win, "window.chatsparty.config.patch({ theme: { style: 'm2' } })")
-  const styleAttr = await waitFor(
-    () => run(win, "document.documentElement.dataset.style === 'm2' ? 'm2' : ''"),
+  console.log('[5] M3E：形状令牌在位，主题模式跟着浮窗走')
+  const tokens = await run(
+    win,
+    `(() => {
+      const cs = getComputedStyle(document.documentElement)
+      return {
+        card: cs.getPropertyValue('--md-sys-shape-corner-large-increased').trim(),
+        xxl: cs.getPropertyValue('--md-sys-shape-corner-extra-extra-large').trim(),
+        full: cs.getPropertyValue('--md-sys-shape-corner-full').trim(),
+        spatial: cs.getPropertyValue('--md-sys-motion-easing-spatial-medium').trim(),
+        spring: cs.getPropertyValue('--md-sys-motion-spring-expressive-default-spatial').trim(),
+      }
+    })()`,
+  )
+  ok(
+    '形状十档里的新档在位（large-increased 20 / extra-extra-large 48 / full）',
+    tokens.card === '20px' && tokens.xxl === '48px' && tokens.full === '9999px',
+    tokens,
+  )
+  ok(
+    'spatial 弹簧是 linear() 采样曲线',
+    tokens.spatial.startsWith('linear(') || tokens.spring.startsWith('linear('),
+    { spatial: tokens.spatial, spring: tokens.spring },
+  )
+  const cardRadius = await run(win, "getComputedStyle(document.querySelector('.card')).borderRadius")
+  ok('卡片圆角用的是 large-increased（20px）', cardRadius === '20px', cardRadius)
+
+  await run(win, "window.chatsparty.config.patch({ theme: { mode: 'light' } })")
+  const mainMode = await waitFor(
+    () => run(win, "document.documentElement.dataset.theme === 'light' ? 'light' : ''"),
     5000,
   )
-  ok('主窗口 <html data-style=m2>', styleAttr === 'm2', styleAttr)
-  const radiusM2 = await run(win, "getComputedStyle(document.querySelector('.card')).borderRadius")
-  // M3 用的是 CP 样式的圆角（--cp-radius-card: 20px），M2 收到 4px
-  ok('卡片圆角从 M3 的 20px 收到 4px', radiusM3 === '20px' && radiusM2 === '4px', { radiusM3, radiusM2 })
+  ok('主窗口切到浅色', mainMode === 'light', mainMode)
 
   // 浮窗是独立渲染进程，主题得自己刷 —— 以前它压根没刷，一直是写死的深紫
   await run(win, 'window.chatsparty.float.open("danmaku")')
@@ -184,30 +206,25 @@ async function main() {
   ok('弹幕浮窗起来了', Boolean(floatWin))
   if (floatWin) {
     await waitFor(() => floatWin.webContents.executeJavaScript('document.readyState === "complete"'), 12000)
-    const fStyle = await waitFor(
+    const fMode = await waitFor(
       () =>
         floatWin.webContents
-          .executeJavaScript("document.documentElement.dataset.style === 'm2' ? 'm2' : ''")
+          .executeJavaScript("document.documentElement.dataset.theme === 'light' ? 'light' : ''")
           .catch(() => ''),
       8000,
     )
-    ok('浮窗也是 M2', fStyle === 'm2', fStyle)
-    const fRadius = await floatWin.webContents
-      .executeJavaScript("getComputedStyle(document.querySelector('.float-shell') || document.body).borderRadius")
-      .catch(() => '')
-    ok('浮窗圆角也收成 4px', fRadius === '4px', fRadius)
-    // 切回 M3，浮窗应当跟着回去（证明不是只在启动时读了一次）
-    await run(win, "window.chatsparty.config.patch({ theme: { style: 'm3' } })")
+    ok('浮窗跟着切到浅色', fMode === 'light', fMode)
+    // 切回深色，浮窗应当跟着回去（证明不是只在启动时读了一次）
+    await run(win, "window.chatsparty.config.patch({ theme: { mode: 'dark' } })")
     const back = await waitFor(
       () =>
         floatWin.webContents
-          .executeJavaScript("document.documentElement.dataset.style === 'm3' ? 'm3' : ''")
+          .executeJavaScript("document.documentElement.dataset.theme === 'dark' ? 'dark' : ''")
           .catch(() => ''),
       8000,
     )
-    ok('切回 M3 浮窗跟着回去', back === 'm3', back)
+    ok('切回深色浮窗跟着回去', back === 'dark', back)
   }
-
   console.log('[6] 检查更新：开发模式自动跳过，手动照查')
   // 渲染层启动 3 秒后已经自己调过一次 auto（这次进程里就那一次），所以这里拿到
   // 的可能是 'already'。两种都说明「没有真的去查」—— 关键是 skipped。

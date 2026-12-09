@@ -116,8 +116,6 @@ export interface AppConfig {
     mode: 'light' | 'dark'
     contrast: number
     motion?: 'standard' | 'expressive'
-    /** 界面风格：m3（默认）/ m2。浮窗、叠加层都跟着走 */
-    style?: 'm3' | 'm2'
   }
   overlay: {
     enabled: boolean

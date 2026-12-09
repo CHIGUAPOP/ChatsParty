@@ -91,7 +91,8 @@ export default function FloatPage({ config, patch, notify }: Props) {
         <SettingsGroup
           icon="panels"
           title="桌面浮窗"
-          desc="把弹幕页里的几块单独弹成桌面小窗：可以拖到副屏上，也可以压在游戏画面上面。"
+          help="弹幕页每块右上角的白色小横杠，点一下就把那一块搬进桌面浮窗；浮窗开着时原位只留一颗「收回」胶囊，点它收回来。"
+         
           wide
         >
           {FLOAT_PANELS.map((p) => (
@@ -107,20 +108,12 @@ export default function FloatPage({ config, patch, notify }: Props) {
           </Row>
         </SettingsGroup>
 
-        <SettingsGroup icon="info" title="怎么把一块弹成浮窗" wide>
-          <div className="row__hint" style={{ lineHeight: 1.8 }}>
-            弹幕页上每一块的右上角都有一条白色小横杠，点一下那一块就搬进桌面浮窗；
-            浮窗开着的时候原位只留一颗「收回」小胶囊，点它就收回来。
-            <br />
-            两边永远只有一份 —— 弹出后主窗口里那块不再重复显示，收回后接着看。
-          </div>
-        </SettingsGroup>
       </div>
 
       <Collapsible
         icon="palette"
         title="每个浮窗的样子"
-        desc="不透明度、字号、静音 —— 平时不动，需要的时候再展开"
+       
       >
         {FLOAT_PANELS.map((p) => {
           const st = floats?.panels?.[p.id]
@@ -128,7 +121,7 @@ export default function FloatPage({ config, patch, notify }: Props) {
           const scale = st?.scale ?? 100
           return (
             <SettingsGroup key={p.id} icon={p.icon} title={p.label}>
-              <Row label="不透明度" hint={`${opacity}% —— 背景还能透出后面的画面`}>
+              <Row label="不透明度" hint={`${opacity}%`}>
                 <Slider
                   min={OPACITY_MIN}
                   max={OPACITY_MAX}
@@ -137,7 +130,7 @@ export default function FloatPage({ config, patch, notify }: Props) {
                   onCommit={(v) => setPanel(p.id, { opacity: v / 100 })}
                 />
               </Row>
-              <Row label="字号大小" hint={`${scale}% —— 整个窗口一起放大缩小`}>
+              <Row label="字号大小" hint={`${scale}%`}>
                 <Slider
                   min={SCALE_MIN}
                   max={SCALE_MAX}
@@ -146,7 +139,7 @@ export default function FloatPage({ config, patch, notify }: Props) {
                   onCommit={(v) => setPanel(p.id, { scale: v })}
                 />
               </Row>
-              <Row label="静音" hint="这个浮窗不发声（弹幕浮窗本来就没声音）">
+              <Row label="静音" hint="这个浮窗不发声">
                 <Switch
                   value={st?.muted === true}
                   onChange={(v) => setPanel(p.id, { muted: v })}

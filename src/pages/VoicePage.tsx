@@ -295,7 +295,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
             </Button>
             <span className="row__hint">
               {t.provider === 'edge'
-                ? `已载入 ${liveVoices.length || 0} 个音色，中文的排在前面`
+                ? `已载入 ${liveVoices.length || 0} 个音色`
                 : `本机已安装 ${liveVoices.length || 0} 个语音`}
             </span>
           </div>
@@ -326,7 +326,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
         </Row>
         <Row
           label="默认昵称不念数字"
-          hint="没改过名的账号，念出来是一串数字"
+         
           help="bili_3706983133743519 这种没改过名的账号，念出来就是一长串数字。"
         >
           <Switch
@@ -348,7 +348,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
         )}
         <Row
           label="名字里的长数字不念"
-          hint="名字里夹着 4 位以上连续数字时，那一串改念下面的称呼"
+         
           help="比如「小明20240101」会念成「小明一串数字」，只有那一串被换掉。默认昵称（bili_xxx）仍归上面那条管。"
         >
           <Switch value={t.renameDigitRun !== false} onChange={(v) => set('renameDigitRun', v)} />
@@ -382,7 +382,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
       <SettingsGroup
         icon="vol" title="语速与语气"
         desc={hideStyle ? '这个提供方不支持风格指令，用语速调' : '一句话告诉模型用什么语气念'}
-        help={hideStyle ? undefined : '风格指令会作为 user 消息传给模型，用来控制语气、语速、情绪。'}
+        help={hideStyle ? undefined : '风格指令会作为 user 消息传给模型，用来控制语气、语速、情绪。文本里也能写（开心 语速稍快）、（东北话）这样的标签。'}
       >
         <Row label={`语速 ${(Number(t.speed) || 1).toFixed(2)}×`} hint="1.00 为正常语速">
           <div style={{ width: 200 }}>
@@ -413,9 +413,6 @@ export default function VoicePage({ config, patch, notify }: Props) {
           <>
             <div style={{ marginTop: 16 }}>
               <TextArea label="风格指令" value={t.stylePrompt} onChange={(v) => set('stylePrompt', v)} rows={3} />
-            </div>
-            <div className="tip" style={{ marginTop: 12 }}>
-              文本里也能写 <span className="mono">（开心 语速稍快）</span>、<span className="mono">（东北话）</span> 这样的标签。
             </div>
           </>
         )}
@@ -528,7 +525,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
           <Row label="启用" hint="只管整条只有符号的弹幕">
             <Switch value={ij.enabled !== false} onChange={(v) => setInterjection({ enabled: v })} />
           </Row>
-          <Row label="省略号也念（呃…）" hint="关掉的话「…」保持静音 —— 无语就是无语">
+          <Row label="省略号也念（呃…）" hint="关掉就保持静音">
             <Switch value={ij.ellipsis === true} onChange={(v) => setInterjection({ ellipsis: v })} />
           </Row>
           <div style={{ marginTop: 8 }}>
@@ -575,7 +572,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
           <Row
             label={`冷却 ${Math.round((fb.cooldownMs || 0) / MINUTE)} 分钟`}
-            hint="冷却期内直接走备用嗓子"
+           
             help="这段时间里直接走备用嗓子，不再去撞那个抽风的平台 —— 否则每条弹幕都要先卡满一次超时才降级。冷却结束会自动回去试一次，通了就换回来。"
           >
             <div style={{ width: 200 }}>
@@ -664,15 +661,6 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         </SettingsGroup>
 
-        <SettingsGroup
-          icon="users" title="这里配的是默认音色"
-          desc="所有人共用；观众自己的音色去「音色」页配"
-          help="所有人共用。要让不同观众用不同音色说话，去「音色」页注册，观众自己在弹幕里挑。流程：音色页搜一个平台音色 → 点注册 → 观众弹幕发 #音色列表 关键词 搜索、#绑定 序号 选定，也可以发 #设计 温柔的御姐音 用文字现场造一个。发 #删除音色 恢复默认。命令前缀和粉丝牌门槛都在音色页改。"
-        >
-          <div className="tip">
-            观众发 <span className="mono">#音色列表</span> 搜索、<span className="mono">#绑定 序号</span> 选定、<span className="mono">#设计 温柔的御姐音</span> 现场造一个。
-          </div>
-        </SettingsGroup>
       </Collapsible>
 
     </div>

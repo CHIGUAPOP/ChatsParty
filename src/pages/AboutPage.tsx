@@ -93,12 +93,12 @@ export default function AboutPage({ config, patch, notify }: Props) {
         <SettingsGroup
           icon="download"
           title="版本与更新"
-          desc="只比对 GitHub 上最新的 Release 标签，确认有新版本后自己去下载页拿新的 exe。"
+         
         >
           <Row label="当前版本">
             <span className="mono">v{info?.version || '—'}</span>
           </Row>
-          <Row label="打开软件时自动检查" hint="整个启动过程只查一次；连不上就算了，不会反复重试">
+          <Row label="打开软件时自动检查" hint="只查一次，连不上就算了">
             <Switch value={auto} onChange={(v) => patch({ general: { autoCheckUpdate: v } })} />
           </Row>
           <div className="row" style={{ flexWrap: 'wrap', marginTop: 14 }}>
@@ -140,9 +140,9 @@ export default function AboutPage({ config, patch, notify }: Props) {
         <SettingsGroup
           icon="layers"
           title="新手引导"
-          desc="第一次打开时会自动走一遍：B站登录、语音怎么出声、填直播间号。"
+         
         >
-          <Row label="重新看一遍引导" hint="任何时候都能重来，跳过或走完都不会改你已有的设置">
+          <Row label="重新看一遍引导" hint="跳过或走完都不改已有设置">
             <Button
               variant="tonal"
               small
@@ -157,7 +157,7 @@ export default function AboutPage({ config, patch, notify }: Props) {
         </SettingsGroup>
 
         <Collapsible icon="link" title="项目、运行环境与许可" desc="仓库地址、版本信息、开源许可">
-          <SettingsGroup icon="link" title="项目" desc="源码、更新记录和问题反馈都在 GitHub 上。">
+          <SettingsGroup icon="link" title="项目">
             <div className="about-link">
               <span className="about-link__url" title={REPO_URL}>
                 github.com/{REPO_LABEL}
@@ -174,7 +174,7 @@ export default function AboutPage({ config, patch, notify }: Props) {
             <p className="about-note">点「打开项目页」会用系统默认浏览器打开 {REPO_URL}</p>
           </SettingsGroup>
 
-          <SettingsGroup icon="desktop" title="运行环境" desc="反馈问题时把这一段一起贴出来，能省一轮来回。">
+          <SettingsGroup icon="desktop" title="运行环境">
             <Row label="Electron">{info?.electron || '—'}</Row>
             <Row label="Chromium">{info?.chrome || '—'}</Row>
             <Row label="Node.js">{info?.node || '—'}</Row>
@@ -192,7 +192,7 @@ export default function AboutPage({ config, patch, notify }: Props) {
               Hy4 preview、DeepSeek V4.1 Flash 与 MiniMax M4
             </Row>
             <Row label="界面" hint="设计语言与动效令牌">
-              Material 3 / Material 3 Expressive / Material 2
+              Material 3 Expressive
             </Row>
           </SettingsGroup>
         </Collapsible>

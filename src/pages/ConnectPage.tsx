@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, LoginInfo, Diagnostics } from '../lib/api'
-import { Button, Collapsible, Row, SectionTitle, SettingsGroup, Switch, TextField, Avatar } from '../components/ui'
+import { Button, Row, SectionTitle, SettingsGroup, Switch, TextField, Avatar } from '../components/ui'
 import LaunchpadCard from '../components/LaunchpadCard'
 
 interface Props {
@@ -118,7 +118,7 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
         <SettingsGroup
           icon="plug"
           title="连接直播间"
-          desc="填写直播间号即可接收弹幕。短号会自动换算成真实房间号。"
+          help="短号会自动换算成真实房间号"
         >
           <div className="row">
             <TextField label="直播间号" value={roomId} onChange={setRoomId} placeholder="例如 21452505" />
@@ -143,7 +143,7 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
         <SettingsGroup
           icon="users"
           title="B站扫码登录"
-          desc="用手机 B站 App 扫码即可。登录后能看到完整昵称、发送弹幕，弹幕也不会被脱敏。"
+          help="登录后能看到完整昵称、能发弹幕，弹幕也不会被脱敏"
           actions={
             loginInfo.isLogin ? (
               <Button variant="text" small onClick={logout} icon="logout">
@@ -152,6 +152,12 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
             ) : null
           }
         >
+          {loginInfo.expired ? (
+            <div className="tip tip--warn" style={{ marginBottom: 12 }}>
+              本机存过凭据，但 B站已经判定它失效了（换过密码 / 别处登录 / 太久没用）。
+              {diag?.hasCredentials ? '重开前请先重新扫码。' : '本机目前没有可用凭据，扫码后会重新写入。'}
+            </div>
+          ) : null}
           {loginInfo.isLogin ? (
             <div className="row">
               <Avatar src={loginInfo.face} name={loginInfo.uname} size={48} />
@@ -171,9 +177,6 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
               </div>
               <div className="row__text" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="row__label">{QR_TEXT[qrState] || '尚未生成二维码'}</div>
-                <div className="row__hint">
-                  未登录也能收弹幕，但大约 5 分钟后用户名会被 B站脱敏成 ***，且无法发送弹幕。
-                </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <Button variant="tonal" small onClick={makeQr} disabled={busy || polling} icon="refresh">
                     {qr ? '刷新二维码' : '生成二维码'}
@@ -183,23 +186,6 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
             </div>
           )}
         </SettingsGroup>
-
-        <Collapsible icon="chat" title="说明" desc="凭据怎么存的、什么时候要重新扫码">
-          <SettingsGroup icon="chat" title="说明">
-            {loginInfo.expired ? (
-              <div className="tip tip--warn" style={{ marginBottom: 12 }}>
-                本机存过凭据，但 B站已经判定它失效了（换过密码 / 别处登录 / 太久没用）。
-                {diag?.hasCredentials ? '重开前请先重新扫码。' : '本机目前没有可用凭据，扫码后会重新写入。'}
-              </div>
-            ) : null}
-            <div className="tip" style={{ marginBottom: 12 }}>
-              扫码走的是 B站官方二维码登录接口，凭据只用 <span className="mono">safeStorage</span> 存在本机。
-            </div>
-            <div className="tip tip--warn">
-              Cookie 等同登录凭证。换了设备、改了密码或清了浏览器数据，需要重新扫码。
-            </div>
-          </SettingsGroup>
-        </Collapsible>
       </div>
     </div>
   )

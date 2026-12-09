@@ -22,7 +22,6 @@
  *   npm run audit -- --float        # 顺手查四个桌面浮窗
  *   npm run audit -- --overlay      # 顺手查 OBS 叠加层（1920x1080 与 1280x720）
  *   npm run audit -- --sizes 1920x1080,1440x900,1180x780,1024x720,960x640   # 响应式扫描
- *   npm run audit -- --m2            # 切到 Material 2 风格再查一遍（看圆角有没有收干净）
  *
  * 完整结果写到 .shots/audit-<宽>x<高>.json。
  */
@@ -41,7 +40,6 @@ const [W, H] = opt('--size', '1440x900').split('x').map(Number)
 const SIZES = opt('--sizes', '')
   ? opt('--sizes', '').split(',').map((s) => s.split('x').map(Number))
   : [[W, H]]
-const M2 = argv.includes('--m2')
 const SHELL = argv.includes('--shell')
 const FLOAT = argv.includes('--float')
 const OVERLAY = argv.includes('--overlay')
@@ -184,8 +182,19 @@ function pageAudit(opts) {
   /* ---------- 2. 裁切 ---------- */
   /** 输入框 / 滑杆本来就是「内容在框里滚」，不算裁切 */
   const nativeScroll = (el) => el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
+  /** 状态层（::before / ::after 绝对定位的圆）故意比控件大 —— 那不是裁切 */
+  const stateLayer = (el) => {
+    for (const pe of ['::before', '::after']) {
+      const ps = getComputedStyle(el, pe)
+      if (!ps || ps.content === 'none' || ps.position !== 'absolute') continue
+      const w = parseFloat(ps.width) || 0
+      const h = parseFloat(ps.height) || 0
+      if (w > el.clientWidth + 2 || h > el.clientHeight + 2) return true
+    }
+    return false
+  }
   for (const el of all) {
-    if (nativeScroll(el)) continue
+    if (nativeScroll(el) || stateLayer(el)) continue
     const cs = getComputedStyle(el)
     const scrollableX = cs.overflowX === 'auto' || cs.overflowX === 'scroll'
     const scrollableY = cs.overflowY === 'auto' || cs.overflowY === 'scroll'
@@ -225,6 +234,8 @@ function pageAudit(opts) {
     motion: document.documentElement.dataset.motion || '',
     durationShort: tok('--md-sys-motion-duration-short'),
     durationMedium: tok('--md-sys-motion-duration-medium'),
+    spatialShort: tok('--md-sys-motion-duration-spatial-short'),
+    spatialMedium: tok('--md-sys-motion-duration-spatial-medium'),
     press: tok('--md-sys-motion-press'),
     grow: tok('--md-sys-motion-grow'),
   }
@@ -233,7 +244,7 @@ function pageAudit(opts) {
     if (!m) return null
     return v.trim().endsWith('ms') ? Number(m[1]) : Number(m[1]) * 1000
   }
-  const tokenDurations = [ms(out.tokens.durationShort), ms(out.tokens.durationMedium)].filter((v) => v !== null)
+  const tokenDurations = [ms(out.tokens.durationShort), ms(out.tokens.durationMedium), ms(out.tokens.spatialShort), ms(out.tokens.spatialMedium)].filter((v) => v !== null)
 
   /** 按顶层逗号切（linear(...) 里面的逗号不能切） */
   const splitTop = (s) => {
@@ -272,7 +283,7 @@ function pageAudit(opts) {
       /* 跨域样式表读不到，跳过 */
     }
   }
-  const strip = (sel) => sel.replace(/:hover|:active|:focus-visible|:focus/g, '').trim()
+  const strip = (sel) => sel.replace(/::?(before|after)/g, '').replace(/:hover|:active|:focus-visible|:focus/g, '').trim()
   const rulesOf = (pseudo) => rules.filter((r) => r.selectorText.includes(pseudo))
   const hoverRules = rulesOf(':hover')
   const activeRules = rulesOf(':active')
@@ -342,7 +353,11 @@ function pageAudit(opts) {
     const hasHover = !disabled && matchesAny(el, hoverRules)
     const hasActive = !disabled && matchesAny(el, activeRules)
     const hasFocus = matchesAny(el, focusRules) || (isField && matchesAny(el, plainFocusRules))
-    const noTransition = durs.every((d) => d === '0s')
+    const pseudoDur = ['::before', '::after'].some((pe) => {
+      const ps = getComputedStyle(el, pe)
+      return Boolean(ps && ps.content !== 'none' && String(ps.transitionDuration || '').split(',').some((d) => d.trim() !== '0s'))
+    })
+    const noTransition = durs.every((d) => d === '0s') && !pseudoDur
 
     if (isButton && !hasHover && !disabled) issues.push('没有 hover 状态层')
     if (isButton && hasHover && noTransition) issues.push('hover 状态层没有过渡（硬切）')
@@ -402,9 +417,8 @@ function pageAudit(opts) {
       px(cs.borderBottomLeftRadius, r.width),
     ]
   }
-  // M3 侧允许的圆角：M3 形状刻度 + 本项目重排层自己定的 10 / 14 / 20；M2 只留 2/4/7/8
-  const isM2 = document.documentElement.dataset.style === 'm2'
-  const scale = isM2 ? [0, 2, 4, 7, 8] : [0, 2, 4, 8, 10, 12, 14, 16, 20, 24, 28]
+  // 允许的圆角：M3E 的十档形状刻度（0 / 4 / 8 / 12 / 16 / 20 / 28 / 32 / 48）
+  const scale = [0, 4, 8, 12, 16, 20, 28, 32, 48]
   const KEEP_ROUND = ['.nav-rail__logo', '.cp-lyric', '.float-bar']
   out.radius = { values: {}, offScale: [], nested: [] }
   out.borders = { widths: {}, rows: [] }
@@ -422,9 +436,7 @@ function pageAudit(opts) {
     const isFull = rounded.every((v) => v >= 100)
     const box = el.getBoundingClientRect()
     const isCircle = Math.abs(box.width - box.height) <= 2 && maxR >= Math.min(box.width, box.height) * 0.45
-    const offScale = isFull
-      ? isM2 && !isCircle
-      : rounded.some((v) => !scale.some((s) => Math.abs(s - v) < 0.6))
+    const offScale = isFull ? false : rounded.some((v) => !scale.some((s) => Math.abs(s - v) < 0.6))
     if (offScale && !isCircle && !KEEP_ROUND.some((s) => el.matches(s))) {
       const sig = describe(el) + '|' + key
       if (!seenRadius.has(sig)) {
@@ -559,7 +571,7 @@ async function main() {
     general: { onboardingSeen: true, autoCheckUpdate: false },
     room: { roomId: '6154037', realRoomId: 6154037, title: '今晚也播到天亮', anchor: '鲸鱼', anchorUid: 10001 },
     music: { enabled: true, autoPlay: false },
-    theme: { style: M2 ? 'm2' : 'm3', motion: 'expressive' },
+    theme: { motion: 'expressive' },
   })
 
   const win = await waitFor(
@@ -684,7 +696,7 @@ async function main() {
 
   fs.mkdirSync(OUT, { recursive: true })
   const tag = SIZES.length > 1 ? 'sweep' : `${W}x${H}`
-  const file = path.join(OUT, `audit-${tag}${M2 ? '-m2' : ''}.json`)
+  const file = path.join(OUT, `audit-${tag}.json`)
   fs.writeFileSync(file, JSON.stringify(report, null, 2))
 
   console.log(`\n===== 界面自检 ${W}x${H} =====`)

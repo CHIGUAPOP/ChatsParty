@@ -159,7 +159,7 @@ export default function App() {
 
   React.useEffect(() => {
     if (config) paintTheme(config)
-  }, [config?.theme?.seed, config?.theme?.mode, config?.theme?.style, config?.theme?.motion])
+  }, [config?.theme?.seed, config?.theme?.mode, config?.theme?.motion])
 
   React.useEffect(() => {
     api.bilibili.loginInfo().then(setLoginInfo)

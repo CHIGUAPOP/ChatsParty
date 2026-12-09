@@ -11,7 +11,6 @@
  *   npm run shots                     # 全部页面 → .shots/
  *   npm run shots -- music voice      # 只拍指定页面
  *   npm run shots -- --light          # 浅色模式
- *   npm run shots -- --m2             # Material 2 风格
  *   npm run shots -- --size 1100x760  # 指定窗口尺寸（默认 1440x900）
  *   npm run shots -- --float          # 顺手拍弹幕浮窗
  *   npm run shots -- --overlay        # 顺手拍 OBS 叠加层
@@ -109,7 +108,7 @@ async function main() {
     general: { onboardingSeen: true, autoCheckUpdate: false },
     room: { roomId: '6154037', realRoomId: 6154037, title: '今晚也播到天亮', anchor: '鲸鱼', anchorUid: 10001 },
     music: { enabled: true, autoPlay: false },
-    theme: { mode: LIGHT ? 'light' : 'dark', motion: 'expressive', style: flag('--m2') ? 'm2' : 'm3' },
+    theme: { mode: LIGHT ? 'light' : 'dark', motion: 'expressive' },
     voiceLibrary: [
       {
         id: 'prof_demo',
@@ -171,8 +170,7 @@ async function main() {
   }
 
   const names = ONLY.length ? ONLY.filter((n) => PAGES.includes(n)) : PAGES
-  // M2 风格要单独存一份：以前和普通风格同名，拍 M2 会把普通那份盖掉
-  const suffix = LIGHT ? '-light' : flag('--m2') ? '-m2' : ''
+  const suffix = LIGHT ? '-light' : ''
   for (const name of names) {
     await js(`(() => {
       const t = document.querySelector('[data-nav="' + ${JSON.stringify(name)} + '"]')

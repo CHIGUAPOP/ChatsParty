@@ -114,10 +114,10 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
   // 弹幕浮窗是独立的渲染进程，表情图册要自己订一份（主进程推给所有窗口）
   useEmoticonBookSync()
 
-  // 浮窗也要跟着主题走：配色与界面风格（M3 / M2）都刷一遍
+  // 浮窗也要跟着主题走：配色与动效方案都刷一遍
   React.useEffect(() => {
     if (config) applyThemeConfig(config.theme)
-  }, [config?.theme?.seed, config?.theme?.mode, config?.theme?.style, config?.theme?.motion])
+  }, [config?.theme?.seed, config?.theme?.mode, config?.theme?.motion])
 
   const endDrag = React.useCallback(() => {
     setDragging(false)

@@ -245,8 +245,7 @@ function CommandNamesCard({ config, patch, notify }: Props) {
       </div>
 
       <div className="tip" style={{ marginTop: 10 }}>
-        一个框里可以填多个叫法，用逗号或顿号分隔 —— 比如「绑定」那栏填「绑定、换音色、用」，三个词都能触发。
-        第一个是正名，机器人教观众时说的就是它。<strong>打完就自动保存</strong>，不用回车、不用点按钮。
+        多个叫法用逗号分隔，第一个是正名。
       </div>
     </div>
   )
@@ -343,7 +342,7 @@ function DesignExpander({ config, patch, notify }: Props) {
   return (
     <SettingsGroup
       icon="palette" title="音色设计扩写（LLM）"
-      desc="观众发「#设计 御姐音」这种要求太糙，先让文本大模型按公式补全成一段结构化描述，再交给 MiMo 的音色设计模型。扩写失败会自动用原话兜底，不会卡住观众。"
+      help="要求太糙时先让文本模型补全成结构化描述，再交给音色设计模型；扩写失败会用原话兜底"
       actions={
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <span className="row__hint" style={{ fontSize: 12 }}>
@@ -402,7 +401,7 @@ function DesignExpander({ config, patch, notify }: Props) {
         />
         <div>
           <div className="row__hint" style={{ fontSize: 12, marginBottom: 4 }}>
-            发散程度 {Number(llm.temperature ?? 0.8).toFixed(1)}（越低越稳定）
+            发散程度 {Number(llm.temperature ?? 0.8).toFixed(1)}
           </div>
           <Slider
             value={Number(llm.temperature ?? 0.8)}
@@ -414,7 +413,7 @@ function DesignExpander({ config, patch, notify }: Props) {
         </div>
         <div>
           <div className="row__hint" style={{ fontSize: 12, marginBottom: 4 }}>
-            最大输出 {Number(llm.maxTokens ?? 1200)} token（推理模型要留够思考的份）
+            最大输出 {Number(llm.maxTokens ?? 1200)} token
           </div>
           <Slider
             value={Number(llm.maxTokens ?? 1200)}
@@ -429,7 +428,7 @@ function DesignExpander({ config, patch, notify }: Props) {
       <div style={{ marginTop: 12 }}>
         <Row
           label="关闭模型思考"
-          hint="写音色描述不需要推理。思考会占用输出额度，实测会出现「想了 300 个 token、正文一句没写出来」的情况；关掉后更快也更完整。"
+          hint="关掉后更快也更完整"
         >
           <Switch value={llm.noThink !== false} onChange={(v) => setLlm('noThink', v)} />
         </Row>
@@ -468,9 +467,6 @@ function DesignExpander({ config, patch, notify }: Props) {
           >
             恢复默认
           </Button>
-          <span className="row__hint" style={{ fontSize: 12 }}>
-            打完自动保存，不用回车、不用点按钮
-          </span>
         </div>
       </div>
 
@@ -508,9 +504,6 @@ function DesignExpander({ config, patch, notify }: Props) {
             Key 在 <span className="mono">{current.keyUrl}</span> 拿。
           </>
         ) : null}
-        <br />
-        扩写只在观众发 <span className="mono">#设计</span> 时触发一次，不参与日常朗读，花的 token 可以忽略。
-        没填 Key 或调用失败时，会自动用观众的原文继续设计 —— 不会出现「设计不了」的死路。
       </div>
     </SettingsGroup>
   )
@@ -647,7 +640,7 @@ export default function VoicesPage({ config, patch, notify }: Props) {
     <div className="section page-cols">
       <SettingsGroup
         icon="search" title="搜索各平台的音色"
-        desc="实时去平台拉，不缓存名单。Fish（fish.audio）音色库里搜到的音色可以直接引用，不用先克隆 —— 它是按名字匹配的，搜不到时可以往后翻几页或换个更短的关键词。"
+        help="实时去平台拉，不缓存名单。Fish 音色库里搜到的可以直接引用，不用先克隆；搜不到就翻页或换个短关键词"
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
             <Select
@@ -789,34 +782,14 @@ export default function VoicesPage({ config, patch, notify }: Props) {
         )}
 
         <div className="tip" style={{ marginTop: 12 }}>
-          只有 Fish Audio 和 OpenAI 需要单独 Key；MiMo 复用「语音」页那个 Key，Edge 和系统语音不用 Key。
-          <br />
-          密钥改完一定要点「保存」，再用「校验 Key」问一次平台认不认这把钥匙 —— 光看连通性自检只能说明网络通，
-          说不清 Key 对不对。粘贴时混进的零宽字符、全角空格、「Bearer 」前缀都会在保存时自动清掉。
-          <br />
-          <span className="mono">api.fish.audio</span> 和 <span className="mono">api.openai.com</span> 在国内被 DNS
-          污染，直连一定超时 —— 默认的「自动」会让这两家走系统代理，只要 Clash / v2rayN 之类开着就行。
-          如果代理是 TUN 模式或没设系统代理，自检会显示直连不通，这时把模式改成「全部走系统代理」或换一个中转地址。
-          <br />
-          <strong>Fish 的 Key 必须是在 fish.audio 生成的。</strong> Fish Audio 官方（
-          <span className="mono">fish.audio</span>）和 Kitta Audio（
-          <span className="mono">fishaudio.org</span>）是两家公司，产品名几乎一样但密钥<strong>不能互换</strong> ——
-          拿错平台的 Key，报的就是一句看不出所以然的 401。
-          <br />
-          <strong>额度分两笔：</strong>平台额度只能给免费模型 <span className="mono">s2.1-pro-free</span> 用（新账号默认就有），
-          API 额度才是给 <span className="mono">s2.1-pro</span> 这类付费模型用的 —— 新账号 API 额度是 0，一用就 402。
-          没充值时把模型选成 <span className="mono">s2.1-pro-free</span> 就能正常出声。
-          <br />
-          <strong>「校验 Key」分两步</strong>：先查钱包接口（验身份），再真合成一次（验额度与权限）。
-          身份通、合成被 402，是 API 额度不够；被 403，是这把 Key <strong>没有 TTS 权限</strong>；
-          被 401，才是 Key 本身不对。
+          Fish 的 Key 必须在 fish.audio 生成（Kitta 的 fishaudio.org 密钥不通用）；新账号 API 额度是 0，没充值就把模型选成 s2.1-pro-free。
+          校验 Key 分两步：401 是 Key 不对，403 是没有 TTS 权限，402 是 API 额度不够。
         </div>
       </SettingsGroup>
 
       <SettingsGroup
         icon="users"
         title="观众可绑定的名单"
-        desc={'共 ' + library.length + ' 个音色，' + boundCount + ' 人已绑定。只有这里注册过的音色才会用对应的平台，其余回落全局默认。'}
         actions={
           <Button variant="tonal" small icon="playlist" onClick={() => setManagerOpen(true)}>
             管理音色
@@ -840,17 +813,17 @@ export default function VoicesPage({ config, patch, notify }: Props) {
             <span className="voice-summary__num">{library.filter((v) => v.enabled === false).length}</span> 个已停用
           </div>
           <div className="row__hint" style={{ fontSize: 12 }}>
-            在上面搜一个平台音色，点「注册」加进库里。库里已有的点右上角「管理音色」打开面板：能按名字 / 音色 id 搜，勾选多个之后一次启用、停用、解绑或删除。
+            搜到音色点「注册」加进库里；批量启用、停用、解绑、删除用右上角「管理音色」。
           </div>
         </div>
       </SettingsGroup>
 
-      <Collapsible icon="palette" title="音色设计扩写（LLM）" desc="观众发「#设计」时，先让文本模型把要求补全成结构化描述">
+      <Collapsible icon="palette" title="音色设计扩写（LLM）">
         <DesignExpander config={config} patch={patch} notify={notify} />
       </Collapsible>
 
       <Collapsible icon="chat" title="观众怎么用与门槛" desc="命令前缀、粉丝牌要求、每人能占几个名额">
-        <SettingsGroup icon="chat" title="观众怎么用" desc="命令前缀和门槛都在下面改。命令弹幕本身不会被朗读。">
+        <SettingsGroup icon="chat" title="观众怎么用">
           <div className="grid">
             <Row label="启用弹幕音色命令">
               <Switch value={p.enabled} onChange={(v) => set('enabled', v)} />
@@ -867,8 +840,8 @@ export default function VoicesPage({ config, patch, notify }: Props) {
           {p.requireMedal && (
             <div className="tip" style={{ marginBottom: 6 }}>
               {config.room?.anchorUid
-                ? `已识别主播 ${config.room.anchor || `（uid ${config.room.anchorUid}）`}，主播和房管发指令不受这条限制。`
-                : '还没识别出主播：去「连接」页连一次直播间即可 —— 主播身上没有自己房间的粉丝牌，只能靠这个认人，不认出来的话主播自己也会被挡住。'}
+                ? `已识别主播 ${config.room.anchor || `（uid ${config.room.anchorUid}）`}，主播和房管不受这条限制。`
+                : '还没识别出主播，去「连接」页连一次直播间。'}
             </div>
           )}
           {p.requireMedal && (
@@ -892,7 +865,7 @@ export default function VoicesPage({ config, patch, notify }: Props) {
           </Row>
           <Row
             label={`命令冷却 ${p.cooldownMs ? Math.round(p.cooldownMs / 1000) + ' 秒' : '不限'}`}
-            hint="同一条指令的最短间隔；换音色和删除音色互不影响，拖到最左＝不限"
+            hint="拖到最左＝不限"
           >
             <div style={{ width: 200 }}>
               <Slider value={p.cooldownMs ?? 5000} min={0} max={30000} step={1000} onChange={(v) => set('cooldownMs', v)} />

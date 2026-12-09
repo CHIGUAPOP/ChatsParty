@@ -78,7 +78,8 @@ async function main() {
   console.log('[1] 默认：点×是收进托盘，不是退出')
   ok('默认开着「收进托盘」', hook.store.get().general?.closeToTray === true, hook.store.get().general)
   ok('托盘图标文件找得到（打包后也要在）', Boolean(T.iconPath()) && fs.existsSync(T.iconPath()), T.iconPath())
-  ok('窗口开着的时候托盘图标不该有', T.icon() === false)
+  const trayUp = await waitFor(() => T.icon() === true, 6000)
+  ok('窗口开着的时候托盘图标也在（常驻）', trayUp === true)
 
   const win = await waitFor(() => {
     const w = T.mainWindow()
@@ -105,7 +106,7 @@ async function main() {
   }, 6000)
   ok('点托盘图标界面回来了', Boolean(back))
   ok('还是原来那个窗口（没重开一个）', T.mainWindow() === win)
-  ok('窗口回来之后托盘图标撤掉了（只在关掉窗口时出现）', T.icon() === false)
+  ok('窗口回来之后托盘图标还在（常驻，不是关掉窗口才出现）', T.icon() === true)
 
   console.log('[4] 关掉这项 = 点×就是真退出')
   hook.store.patch({ general: { closeToTray: false } })
@@ -148,7 +149,7 @@ async function main() {
       return w && !w.isDestroyed() && w.isVisible() ? { ok: true } : null
     }, 6000)
     ok('还能从托盘找回来', Boolean(back3))
-    ok('找回来之后托盘图标又撤了', T.icon() === false)
+    ok('找回来之后托盘图标还在（常驻）', T.icon() === true)
   }
 }
 

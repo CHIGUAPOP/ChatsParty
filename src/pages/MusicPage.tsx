@@ -330,7 +330,7 @@ export default function MusicPage({ config, patch, notify }: Props) {
 
       <SettingsGroup
         icon="music" title="我的歌单"
-        desc="放你自己的歌单。观众点的歌会插在它前面，播完再回到歌单"
+       
         actions={
           <Button variant="text" small onClick={loadPlaylists} disabled={plLoading} icon="refresh">
             {plLoading ? '读取中…' : '刷新'}
@@ -420,12 +420,12 @@ export default function MusicPage({ config, patch, notify }: Props) {
         )}
 
         <div className="tip" style={{ marginTop: 10 }}>
-          歌单里的歌和你搜出来点的歌走同一条队列：观众点的歌排在歌单前面，歌单不会把观众的名额挤掉。
+          观众点的歌排在歌单前面。
           一次最多放 {m.playlist?.maxEnqueue ?? 50} 首进队列。
         </div>
       </SettingsGroup>
 
-      <SettingsGroup icon="video" title="点 B 站视频" desc="粘 BV 号或视频链接，和点歌共用同一条队列；观众也能在弹幕里发「点歌 BV号」">
+      <SettingsGroup icon="video" title="点 B 站视频">
         <div className="row">
           <div className="music-search">
             <input
@@ -457,9 +457,8 @@ export default function MusicPage({ config, patch, notify }: Props) {
         )}
 
         <div className="tip" style={{ marginTop: 10 }}>
-          视频画面直接播 B 站给的整条流 —— 暂停、进度、音量都是真控件。清晰度在下面的「点歌设置」里选，
-          实际能拿到哪一档由 B 站决定（这条老接口多数视频只给到 720P），播放器上会写明实际那档。
-          会员 / 充电专属的视频拿不到地址，会提示并自动跳下一首。
+          清晰度在「点歌设置」里选，实际档位由 B 站决定（多数视频只给到 720P）。
+          会员 / 充电专属的视频拿不到地址，会自动跳下一首。
         </div>
       </SettingsGroup>
 
@@ -467,11 +466,11 @@ export default function MusicPage({ config, patch, notify }: Props) {
         <div className="music-cols__side">
 
       <Collapsible icon="settings" title="点歌设置与登录" desc="点歌规则、网易云 Cookie">
-        <SettingsGroup icon="settings" title="点歌设置" desc="接口是自己写的，不走第三方服务，也不需要登录">
+        <SettingsGroup icon="settings" title="点歌设置">
           <Row label="开启弹幕点歌" hint="关掉之后观众发「点歌」不再响应">
             <Switch value={m.enabled} onChange={(v) => patch({ music: { enabled: v } })} />
           </Row>
-          <Row label="自动播放" hint="有人点歌就立刻开播；关掉则只进队列，等你点播放">
+          <Row label="自动播放" hint="关掉则只进队列">
             <Switch value={m.autoPlay} onChange={(v) => patch({ music: { autoPlay: v } })} />
           </Row>
           <Row label="点歌时念一句" hint="用 TTS 播报「谁点了什么歌」">
@@ -480,14 +479,14 @@ export default function MusicPage({ config, patch, notify }: Props) {
           <Row label="弹幕里回执" hint="点歌成功后在直播间发一条确认弹幕">
             <Switch value={m.replyInChat} onChange={(v) => patch({ music: { replyInChat: v } })} />
           </Row>
-          <Row label="音质" hint="匿名身份通常能拿到 320k；换更高需要填 Cookie">
+          <Row label="音质" hint="更高需要填 Cookie">
             <div style={{ width: 150 }}>
               <Select label="音质" value={String(m.br)} onChange={(v) => patch({ music: { br: Number(v) } })} options={BR_OPTIONS} />
             </div>
           </Row>
           <Row
             label="视频清晰度"
-            hint="点歌里点的 B 站视频按这一档取；拿不到就自动落到最接近的一档（正在播放的会当场换，进度接着走）"
+            hint="拿不到就落到最接近的一档"
           >
             <div style={{ width: 150 }}>
               <Select
@@ -523,7 +522,7 @@ export default function MusicPage({ config, patch, notify }: Props) {
               />
             </div>
           </Row>
-          <Row label="触发词" hint="逗号或顿号分隔，观众发「这些词 + 歌名」就能点歌">
+          <Row label="触发词" hint="逗号或顿号分隔">
             <div style={{ width: 220 }}>
               <TextField
                 label="触发词"
@@ -536,10 +535,7 @@ export default function MusicPage({ config, patch, notify }: Props) {
 
           <SectionTitle>网易云 Cookie（可选）</SectionTitle>
           <div className="card__desc" style={{ marginBottom: 8 }}>
-            留空也能正常点歌，但会员歌曲和更高音质点不了 —— 这两样需要登录身份。
-            填 music.163.com 的 <b>MUSIC_U</b> 这一条就够了（在 Cookie-Editor 里找它，或整段粘进来也行），
-            其余如 NMTID、os 都是统计用的，可以不管。改完点一下「检测登录」确认有没有认出来。
-            会员歌曲拿不到时另一个常见原因是这首歌要单独付费买专辑，跟有没有会员无关 —— 换一版原唱试试。
+            留空也能点歌，但会员歌曲和更高音质需要登录身份；填 music.163.com 的 <b>MUSIC_U</b> 这一条就够。
           </div>
           <TextField
             label="Cookie"
@@ -570,8 +566,7 @@ export default function MusicPage({ config, patch, notify }: Props) {
           </div>
 
           <div className="tip" style={{ marginTop: 12 }}>
-            <b>不想手动填？点下面的按钮，直接开一个窗口登录网易云官网</b> —— 扫码、手机号、账号密码都行，
-            登录成功会自动把 Cookie 取回来存好，不用再复制粘贴。
+            不想手动填？点下面的按钮开窗口登录，Cookie 会自动取回来。
             {loginWaiting && (
               <div style={{ marginTop: 6 }}>
                 <Chip variant="gift">等待登录中… 在刚打开的窗口里登录，成功后这个窗口会自动关掉</Chip>

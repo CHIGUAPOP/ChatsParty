@@ -597,7 +597,7 @@ function checkKeyless() {
 }
 
 function checkOnboardingUpdateStyle() {
-  console.log('\n[25] 新手引导 / 检查更新 / M2 风格')
+  console.log('\n[25] 新手引导 / 检查更新 / M3E 设计系统')
   const root = path.join(__dirname, '..')
   const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8')
   const storeSrc = read('electron', 'store.cjs')
@@ -670,22 +670,44 @@ function checkOnboardingUpdateStyle() {
   ok('关于页有自动检查开关', aboutSrc.includes('autoCheckUpdate'))
   ok('关于页说明源码运行不自动查', aboutSrc.includes('devMode') && aboutSrc.includes('从源码运行的'))
 
-  // ---- M2 风格 ----
-  ok('默认风格是 M3', /style: 'm3'/.test(storeSrc))
-  ok('M2 有独立的配色收敛', themeSrc.includes('toM2Scheme'))
-  ok('风格落到 data-style', /dataset\.style = style === 'm2'/.test(themeSrc))
-  ok('主窗口一次刷完配色/动效/风格', /applyThemeConfig\(c\.theme\)/.test(appSrc))
+  // ---- M3E：M2 / M3 风格切换已经删干净，只剩 M3E 这一套 ----
+  ok('配置里不再有界面风格', !/style: 'm3'/.test(storeSrc) && !/style: 'm2'/.test(storeSrc))
+  ok('主题层不再有 M2 配色收敛', !themeSrc.includes('toM2Scheme') && !themeSrc.includes('ThemeStyle'))
+  ok('不再往 <html> 上写 data-style', !/dataset\.style/.test(themeSrc))
+  ok('主窗口一次刷完配色/动效', /applyThemeConfig\(c\.theme\)/.test(appSrc))
   ok('浮窗也刷主题（以前是写死的深紫）', floatSrc.includes('applyThemeConfig(config.theme)'))
-  ok('外观页能切 M3 / M2', appearanceSrc.includes("value: 'm2'"))
-  ok('CSS 有 M2 覆盖块', cssSrc.includes("html[data-style='m2']"))
-  ok('M2 把中等圆角收到 4px', /html\[data-style='m2'\] \{[\s\S]{0,500}--md-sys-shape-corner-medium: 4px/.test(cssSrc))
-  ok('圆形元素没被压成方块', !/--md-sys-shape-corner-full: 4px/.test(cssSrc))
-  ok('叠加层有圆角系数', overlaySrc.includes('var(--cp-r, 1)'))
-  ok('叠加层接收风格', overlaySrc.includes("cfg.themeStyle === 'm2'"))
-  ok('叠加层能实时切换风格', /patch\.theme[\s\S]{0,160}broadcast\('config'/.test(mainSrc))
-  ok('叠加层配置带上风格', /themeStyle: c\.theme\?\.style === 'm2'/.test(mainSrc))
-}
+  ok('外观页没有风格选择了', !appearanceSrc.includes("value: 'm2'") && !appearanceSrc.includes('界面风格'))
+  ok('样式表里没有 M2 覆盖块', !cssSrc.includes("html[data-style='m2']"))
+  ok('叠加层不再收风格', !overlaySrc.includes('themeStyle') && !mainSrc.includes('themeStyle'))
+  ok('叠加层改设置仍然实时推', /patch\.overlay[\s\S]{0,160}broadcast\('config'/.test(mainSrc))
 
+  // ---- M3E 令牌与组件 ----
+  const loaderSrc = read('src', 'md3e-loader.css')
+  ok(
+    '形状补齐 M3E 新增的三档',
+    /--md-sys-shape-corner-large-increased: 20px/.test(cssSrc) &&
+      /--md-sys-shape-corner-extra-large-increased: 32px/.test(cssSrc) &&
+      /--md-sys-shape-corner-extra-extra-large: 48px/.test(cssSrc),
+  )
+  ok('圆角不再硬写 50% / 999px', !/border-radius: 50%/.test(cssSrc) && !/border-radius: 999px/.test(cssSrc))
+  ok(
+    '动效默认走 expressive 弹簧',
+    /--md-sys-motion-spring-fast-spatial: var\(--md-sys-motion-spring-expressive-fast-spatial\)/.test(cssSrc),
+  )
+  ok(
+    'effects 与 spatial 两套缓动分开',
+    /--md-sys-motion-easing-spatial-short/.test(cssSrc) &&
+      /--md-sys-motion-easing-short: var\(--md-sys-motion-spring-expressive-fast-effects\)/.test(cssSrc),
+  )
+  ok(
+    '按钮按下变形（胶囊 → 8dp）',
+    /\.btn:active:not\(:disabled\) \{\s*border-radius: var\(--md-sys-shape-corner-small\)/.test(cssSrc),
+  )
+  ok('按钮用状态层而不是 brightness 滤镜', /\.btn::after/.test(cssSrc) && !/\.btn--filled:not\(:disabled\):hover \{\s*filter: brightness/.test(cssSrc))
+  ok('开关按下时手柄 28dp', /\.switch:active \.switch__knob \{\s*width: 28px;\s*height: 28px;/.test(cssSrc))
+  ok('加载指示器用官方 7 形状', /@keyframes cp-loader-morph/.test(loaderSrc) && /cookie-9-sided/.test(loaderSrc))
+  ok('加载指示器 8 个关键帧段数一致', (loaderSrc.match(/d: path\(/g) || []).length === 9)
+}
 function checkEmoticons() {
   return (async () => {
     console.log('\n[24c] 表情图册')
@@ -1301,13 +1323,15 @@ function testTray() {
     /win\.on\('close'/.test(main) && /e\.preventDefault\(\)/.test(main) && /win\.hide\(\)/.test(main),
   )
   // 用 hide 而不是 minimize：任务栏里留一个最小化的窗口，看着像还开着却点不出内容。
-  // 用户要的是「关掉窗口之后右下角托盘才出现」，窗口本身不在任务栏里留按钮。
+  // 用户要的是托盘图标常驻右下角；窗口本身不在任务栏里留按钮。
   ok('窗口不在任务栏里留最小化按钮', !/win\.minimize\(\)/.test(main))
   ok('托盘图标建不起来时照常关（不能把界面藏得找不着）', /if \(!ensureTray\(\)\) return/.test(main))
   ok('配置里关掉这项就真退出', /general\?\.closeToTray === false\) return/.test(main))
   ok(
-    '窗口回来后托盘图标销毁（只在关掉窗口时出现）',
-    /win\.on\('show', \(\) => destroyTray\(\)\)/.test(main) && /function destroyTray\(\)/.test(main),
+    '托盘图标常驻：启动就建，窗口回来也不撤',
+    /托盘图标常驻[\s\S]{0,120}?ensureTray\(\)/.test(main) &&
+      !/win\.on\('show', \(\) => destroyTray\(\)\)/.test(main) &&
+      !/win\.on\('restore', \(\) => destroyTray\(\)\)/.test(main),
   )
   ok('托盘菜单里有「退出」（不然就关不掉进程了）', /label: '退出'/.test(main))
   ok('有真退出的口子', /function quitApp\(\)/.test(main) && /quitting = true/.test(main))
@@ -1677,7 +1701,7 @@ function testFloatWindow() {
       /onPointerDown=\{\(e\) => onGripDown\(e, p\)\}/.test(shell) &&
       /api\.float\?\.dragStart\?\.\(p\)/.test(shell) &&
       /\.float-pane__grip \{[\s\S]{0,200}?cursor: grab/.test(css) &&
-      /\.float-pane__grip::before \{[\s\S]{0,300}?border-radius: 999px/.test(css),
+      /\.float-pane__grip::before \{[\s\S]{0,300}?border-radius: (999px|var\(--md-sys-shape-corner-full\))/.test(css),
   )
   ok(
     '浮窗按钮盖在抓手上面（不然点不到）',
@@ -5362,7 +5386,7 @@ function checkNavTree() {
   ok('折叠块组件在 ui 里', /export function Collapsible\(/.test(ui))
   ok('折叠时内容留在 DOM 里（display:none，不是卸载）', /hidden=\{!open\}/.test(ui) && /\.fold__body\[hidden\] \{[\s\S]{0,60}?display: none/.test(css))
   ok('折叠块在两列里横跨整行', /\.page-cols > \.fold \{[\s\S]{0,80}?grid-column: 1 \/ -1/.test(css))
-  ok('常用在表面、不常用的折起来（各页都用了折叠块）', ['VoicePage', 'OverlayPage', 'VoicesPage', 'AboutPage', 'ConnectPage', 'MusicPage'].every((n) => /<Collapsible/.test(read('src/pages/' + n + '.tsx'))))
+  ok('常用在表面、不常用的折起来（各页都用了折叠块）', ['VoicePage', 'OverlayPage', 'VoicesPage', 'AboutPage', 'MusicPage'].every((n) => /<Collapsible/.test(read('src/pages/' + n + '.tsx'))))
 }
 
 /* ------------------------- 音色管理面板 ------------------------- */

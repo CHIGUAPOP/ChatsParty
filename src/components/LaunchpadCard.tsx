@@ -145,7 +145,7 @@ export default function LaunchpadCard({ config, patch, notify, roomId }: Props) 
   return (
     <Card
       title="开播准备"
-      desc="把 OBS、虚拟形象、直播姬这些直播用的程序一次拉起来，省得每次开播手点一遍。程序是按本机现扫出来的，Steam 装在哪个库都能认出来。"
+     
       actions={
         <Button variant="text" small icon="refresh" onClick={() => load(true)} disabled={scanning || busy}>
           {scanning ? '扫描中…' : '重新扫描'}
@@ -156,7 +156,6 @@ export default function LaunchpadCard({ config, patch, notify, roomId }: Props) 
         <div className="tip" style={{ marginBottom: 12 }}>
           Steam 装在 <span className="mono">{scan.steamRoot}</span>
           {scan.libraries && scan.libraries.length > 1 ? `，共 ${scan.libraries.length} 个库文件夹` : ''}
-          。扫到的东西只读了一遍配置，没有启动任何程序。
         </div>
       ) : null}
       {scan?.errors?.length ? (
@@ -166,9 +165,7 @@ export default function LaunchpadCard({ config, patch, notify, roomId }: Props) 
       ) : null}
       {apps.some((a) => a.elevate && order.includes(a.id)) ? (
         <div className="tip" style={{ marginBottom: 12 }}>
-          标着「需管理员」的程序（比如哔哩哔哩直播姬）要系统的管理员授权 ——
-          轮到它时桌面会弹一个窗口，点「是」就行。没点或点了「否」它起不来，
-          这一步会记成失败，后面的程序照常启动。
+          标着「需管理员」的程序启动时会弹授权窗口，点「是」。
         </div>
       ) : null}
 
@@ -251,16 +248,16 @@ export default function LaunchpadCard({ config, patch, notify, roomId }: Props) 
 
       <div className="divider" />
 
-      <Row label="走 Steam 启动" hint="用官方协议 steam://rungameid/<appid>；关掉就直接跑 exe（虚拟形象类会带 -nosteam）">
+      <Row label="走 Steam 启动" hint="关掉就直接跑 exe">
         <Switch value={useSteam} onChange={(v) => setLp({ useSteam: v })} />
       </Row>
-      <Row label="已经在跑的就不再拉一遍" hint="OBS 被重复启动会弹「已在运行」的警告框">
+      <Row label="已经在跑的就不再拉一遍" hint="重复启动会弹警告框">
         <Switch value={skipRunning} onChange={(v) => setLp({ skipRunning: v })} />
       </Row>
-      <Row label="拉完自动连直播间" hint="用上面填的直播间号直接接上，省一次手点">
+      <Row label="拉完自动连直播间" hint="用上面填的房间号直接接上">
         <Switch value={autoConnect} onChange={(v) => setLp({ autoConnect: v })} />
       </Row>
-      <Row label="每个之间等多久" hint="给上一个程序留点起身时间；Steam 没开时第一个还得先把 Steam 唤起来">
+      <Row label="每个之间等多久" hint="给上一个程序留点起身时间">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 220 }}>
           <Slider value={gapMs} onChange={(v) => setLp({ gapMs: v })} min={0} max={8000} step={100} />
           <span className="mono" style={{ whiteSpace: 'nowrap' }}>
