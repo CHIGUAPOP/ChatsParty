@@ -50,6 +50,12 @@ const DEFAULTS = {
      */
     renameDefaultUser: true,
     defaultUserName: '一个b站用户',
+    /**
+     * 名字里夹着一长串数字（4 位以上连续）时，那一串不念数字，改念 digitRunText。
+     * 默认昵称那类整名替换的仍归 renameDefaultUser 管，两者互不干扰。
+     */
+    renameDigitRun: true,
+    digitRunText: '一串数字',
     readGift: true,
     readGuard: true,
     readSuperchat: true,

@@ -129,6 +129,16 @@ const api = {
     /** 浮窗里的设置弹层用：改不透明度 / 字体大小，当场生效 */
     set: (panel, patch) => ipcRenderer.invoke('float:set', panel, patch),
     onState: (cb) => on('float:state', cb),
+    /** 这扇浮窗现在是什么布局（合并过的话有好几格） */
+    layout: () => ipcRenderer.invoke('float:layout'),
+    onLayout: (cb) => on('float:layout', cb),
+    /** 按住抓手开始拖动 / 松手。主进程按光标位置挪窗口 */
+    dragStart: (panel, at) => ipcRenderer.invoke('float:drag:start', panel, at),
+    dragEnd: () => ipcRenderer.invoke('float:drag:end'),
+    /** 拖动时目标窗口收到的落点预览；null = 撤掉 */
+    onDock: (cb) => on('float:dock', cb),
+    /** 有没有别的窗口正在被拖（好让这扇窗也接住松手） */
+    onDrag: (cb) => on('float:drag', cb),
   },
   // 一键准备开播：扫本机的直播软件、按顺序拉起来、可选连上直播间
   launchpad: {

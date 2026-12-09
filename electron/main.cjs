@@ -641,7 +641,8 @@ function ensureFace(src) {
         log?.warn('[face] 下载失败（图床防盗链或网络问题）', src.slice(0, 70))
         return
       }
-      if (data === cached) return
+      // 不再「和缓存一样就跳过」：那次推送要是发生在某个窗口订阅 live:face 之前，
+      // 跳过就等于这个头像永远到不了它那边（主窗口启动时最容易撞上）。
       send('live:face', { src, data })
       if (overlay) overlay.broadcast('face', { src, data })
     })
@@ -710,6 +711,9 @@ function showMainWindow() {
   if (win.isMinimized()) win.restore()
   if (!win.isVisible()) win.show()
   win.focus()
+  // 不指望 show 事件：窗口是「最小化 + 隐藏」时 restore 出来不一定发 show，
+  // 托盘图标就撤不掉了。这里显式撤一次
+  destroyTray()
 }
 
 function ensureTray() {
@@ -729,6 +733,15 @@ function ensureTray() {
   tray.on('click', () => showMainWindow())
   tray.on('double-click', () => showMainWindow())
   return tray
+}
+
+/** 窗口回来之后托盘图标就不该在了 —— 用户要的是「关掉窗口才出现」，不是一直挂在那儿 */
+function destroyTray() {
+  if (!tray) return
+  try {
+    tray.destroy()
+  } catch {}
+  tray = null
 }
 
 function quitApp() {
@@ -774,40 +787,60 @@ function createWindow() {
     store.patch({ window: { width: w, height: h } })
   })
 
-  // 点× = 缩到任务栏，后台继续跑。弹幕姬是要一直挂着收弹幕、念弹幕、放点歌的，
+  // 点× = 收进右下角托盘，后台继续跑。弹幕姬是要一直挂着收弹幕、念弹幕、放点歌的，
   // 主播点×多半只是想把窗口收起来，不是想停掉。
   //
-  // 为什么是 minimize 而不是 hide：hide 之后这个窗口在任务栏里**彻底消失** ——
-  // 连缩略图预览都没有，用户只能去托盘的折叠区里翻，等于「人找不到了」。
-  // minimize 则把任务栏按钮原样留着，鼠标移上去还有窗口缩略图，点一下就回来，
-  // 这才是正常软件的做法。
+  // 窗口**不留任务栏按钮**（hide 而不是 minimize）：留一个最小化的窗口在任务栏里，
+  // 看着像「还开着」却点不出内容，反而像界面卡死了。收进托盘后只剩右下角那颗图标，
+  // 窗口一回来图标就销毁 —— 用户要的是「关掉窗口才出现」，不是一直挂在那儿。
   //
-  // 彻底退出：从任务栏图标上右键 → 「关闭窗口」。那时窗口已经是最小化状态，
-  // 下面那条 isMinimized() 会放它真的关掉（→ 'closed' → 整个应用退出）。
+  // 彻底退出：右键托盘图标 → 「退出」（quitApp）。
   win.on('close', (e) => {
     if (quitting) return
     if (store?.get()?.general?.closeToTray === false) return
-    // 已经缩在任务栏里又被关一次（任务栏右键「关闭窗口」）→ 这次是真要收摊，放行
-    if (win.isMinimized()) return
+    // 托盘图标建不起来（找不到图标文件）就没地方把窗口找回来 —— 那就照常关，
+    // 宁可把应用退掉，也不能把界面藏得再也找不着
+    if (!ensureTray()) return
     e.preventDefault()
-    win.minimize()
-    if (ensureTray() && !trayHinted) {
+    win.hide()
+    if (!trayHinted) {
       trayHinted = true
-      // 头一次缩进去得说一声，不然用户不知道上哪儿把窗口找回来
+      // 头一次收进去得说一声，不然用户不知道上哪儿把窗口找回来
       try {
         tray.displayBalloon({
           title: 'ChatsParty',
-          content: '已缩到任务栏，还在后台收弹幕。点任务栏图标恢复界面；要退出就右键任务栏图标选「关闭窗口」。',
+          content: '已收到右下角托盘，弹幕姬还在后台收弹幕。点托盘图标恢复界面；要退出就右键托盘图标选「退出」。',
         })
       } catch {}
     }
   })
+
+  // 窗口一显示出来，托盘图标就没用了 —— 关掉窗口才出现，窗口回来就收走。
+  // restore 也要接：窗口是「最小化 + 隐藏」时 restore 出来不一定发 show
+  win.on('show', () => destroyTray())
+  win.on('restore', () => destroyTray())
 
   // 浮窗是个常驻小窗，它开着的时候「所有窗口都关了」这个信号永远等不到 ——
   // 结果就是主界面关了、进程还在后台跑，任务栏里又看不见。所以主窗口没了就整个退出。
   win.on('closed', () => {
     if (floats) floats.closeAll()
     if (process.platform !== 'darwin') app.quit()
+  })
+
+  // 头像缓存整包补发给主窗口：ensureFace 一个头像只广播一次（faceDispatched 挡着），
+  // 推送要是发生在渲染层订阅 live:face 之前（比如启动时登录信息先到），
+  // 这个头像本会话就再也到不了 —— 主窗口以前没有浮窗那段补发，所以侧栏头像一直空着。
+  win.webContents.on('did-finish-load', () => {
+    try {
+      const cached = faces ? [...faces.cache] : []
+      for (const [src, data] of cached) {
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send('live:face', { src, data })
+        }
+      }
+    } catch {
+      /* 补发失败只是头像变占位，不影响别的 */
+    }
   })
 
   if (isDev) {
@@ -3782,6 +3815,27 @@ function registerIpc() {
     return { ok: true }
   })
 
+  /** 浮窗渲染层问「我这扇窗现在是什么布局」（合并过的话有好几格） */
+  ipcMain.handle('float:layout', (e) => ensureFloats().layoutOf(e.sender))
+
+  /** 按住抓手开始拖动：主进程按光标位置挪窗口，顺便找落点 */
+  ipcMain.handle('float:drag:start', async (e, panel, at) => {
+    try {
+      // at 只有 e2e 会给 —— 真实光标的位置没法伪造，测试里得能指定
+      const ok = await ensureFloats().dragStart(e.sender, panel, process.env.CP_E2E ? at : null)
+      return { ok: Boolean(ok) }
+    } catch (err) {
+      log?.warn('[float] 拖动没起来', err?.message || String(err))
+      return { ok: false }
+    }
+  })
+
+  /** 松手：落在落点里就合并，否则只是挪了个位置 */
+  ipcMain.handle('float:drag:end', () => {
+    ensureFloats().dragEnd()
+    return { ok: true }
+  })
+
   /** 用主进程自己去拉一次叠加层页面，能拿到 HTML 就说明本地服务是活的 */
   ipcMain.handle('overlay:selfcheck', async () => {
     const port = overlayPort()
@@ -4037,7 +4091,7 @@ if (!gotSingleInstanceLock) {
     if (log) log.info('[app] 收到二次启动，唤起已有窗口')
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore()
-      // 点×只是缩到任务栏（上面已经 restore 过了），这时得把它显出来再置前
+      // 点×只是收进了托盘，这时得把它显出来再置前
       if (!win.isVisible()) win.setSkipTaskbar(false)
       win.show()
       // Windows 有前台锁：直接 focus 经常被系统忽略，用一次性置顶把它顶到最前面
@@ -4195,6 +4249,8 @@ function bootstrap() {
       dispatchEvent,
       store,
       replies,
+      /** 浮窗管家本体：e2e 要在拖动途中改伪造光标的位置（真实光标没法摆） */
+      floats: () => ensureFloats(),
       speech,
       /** 纯标点弹幕 → 语气词。结果带随机且有「最近念过」的状态，直接问转换结果最稳 */
       tone: {

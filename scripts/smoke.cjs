@@ -1292,17 +1292,20 @@ function testTray() {
   const apiSrc = read('src/lib/api.ts')
   const pkg = JSON.parse(read('package.json'))
 
-  ok('默认点×是缩起来', readStoreDefaults().general?.closeToTray === true, readStoreDefaults().general)
+  ok('默认点×是收进托盘', readStoreDefaults().general?.closeToTray === true, readStoreDefaults().general)
   ok(
-    '点×被拦下来并缩到任务栏',
-    /win\.on\('close'/.test(main) && /e\.preventDefault\(\)/.test(main) && /win\.minimize\(\)/.test(main),
+    '点×被拦下来并收进托盘',
+    /win\.on\('close'/.test(main) && /e\.preventDefault\(\)/.test(main) && /win\.hide\(\)/.test(main),
   )
-  // 用 minimize 而不是 hide：hide 之后窗口在任务栏里彻底消失，连缩略图都没有，
-  // 用户只能去托盘折叠区里翻 —— 那就是「人找不到了」。
-  ok('缩到任务栏而不是藏起来（任务栏按钮和缩略图一直在）', !/win\.hide\(\)/.test(main))
-  ok('已经在任务栏里再关一次 = 真退出', /win\.isMinimized\(\)\) return/.test(main))
+  // 用 hide 而不是 minimize：任务栏里留一个最小化的窗口，看着像还开着却点不出内容。
+  // 用户要的是「关掉窗口之后右下角托盘才出现」，窗口本身不在任务栏里留按钮。
+  ok('窗口不在任务栏里留最小化按钮', !/win\.minimize\(\)/.test(main))
+  ok('托盘图标建不起来时照常关（不能把界面藏得找不着）', /if \(!ensureTray\(\)\) return/.test(main))
   ok('配置里关掉这项就真退出', /general\?\.closeToTray === false\) return/.test(main))
-  ok('缩进去时把托盘建起来', /win\.minimize\(\)[\s\S]{0,200}ensureTray\(\)/.test(main))
+  ok(
+    '窗口回来后托盘图标销毁（只在关掉窗口时出现）',
+    /win\.on\('show', \(\) => destroyTray\(\)\)/.test(main) && /function destroyTray\(\)/.test(main),
+  )
   ok('托盘菜单里有「退出」（不然就关不掉进程了）', /label: '退出'/.test(main))
   ok('有真退出的口子', /function quitApp\(\)/.test(main) && /quitting = true/.test(main))
   ok('点托盘图标能把界面找回来', /function showMainWindow\(\)/.test(main) && /tray\.on\('click'/.test(main))
@@ -1317,7 +1320,7 @@ function testTray() {
   ok('有托盘的端到端脚本', pkg.scripts['e2e:tray'] === 'electron scripts/e2e-tray.cjs', pkg.scripts['e2e:tray'])
   // 「点×之后窗口还在不在」静态断言证明不了，得真点一次
   const e2e = read('scripts/e2e-tray.cjs')
-  ok('e2e 真的点了一次 ×', /win\.close\(\)/.test(e2e) && /isMinimized\(\)/.test(e2e))
+  ok('e2e 真的点了一次 ×', /win\.close\(\)/.test(e2e) && /isVisible\(\)/.test(e2e))
 }
 
 /**
@@ -1496,7 +1499,7 @@ function testFloatWindow() {
   )
   ok(
     '低不透明度时渲染层切 is-dim 补可读性（文字阴影 + 次要文字提亮）',
-    /is-dim/.test(shell) && /eff\.opacity < 0\.75/.test(shell) && /\.float-shell\.is-dim \{[\s\S]{0,200}?--md-sys-color-on-surface-variant/.test(css) && /\.float-shell\.is-dim \.float-content \{[\s\S]{0,120}?text-shadow/.test(css),
+    /is-dim/.test(shell) && /effOpacity < 0\.75/.test(shell) && /\.float-shell\.is-dim \{[\s\S]{0,200}?--md-sys-color-on-surface-variant/.test(css) && /\.float-shell\.is-dim \.float-content \{[\s\S]{0,120}?text-shadow/.test(css),
   )
   ok('置顶用 screen-saver 档（普通档压不住全屏游戏）', /setAlwaysOnTop\(alwaysOnTop, 'screen-saver'\)/.test(float))
   ok('字体大小走窗口的 zoom', /setZoomFactor\(c\.scale \/ 100\)/.test(float))
@@ -1512,10 +1515,13 @@ function testFloatWindow() {
       /this\.applied\[`\$\{w\.id\}:opacity`\] !== wantOpacity/.test(float) &&
       /this\.applied\[`\$\{w\.id\}:top`\] !== alwaysOnTop/.test(float),
   )
-  ok('窗口关掉要清掉它的「已写值」（id 会被复用）', /startsWith\(`\$\{goneId\}:`\)\) delete this\.applied/.test(float))
+  ok(
+    '窗口关掉要清掉它的「已写值」（id 会被复用）',
+    /startsWith\(`\$\{winId\}:`\)\) delete this\.applied/.test(float) && /this\.clearApplied\(w\.id\)/.test(float),
+  )
   ok(
     '位置没变就别写盘（那笔会绕回 applyTo 触发重排）',
-    /const last = this\.lastBounds\[panel\]/.test(float) && /if \(same\) return/.test(float),
+    /const last = this\.lastBounds\[g\.id\]/.test(float) && /if \(same\) return/.test(float),
   )
 
   // ---- 位置记忆 ----
@@ -1523,10 +1529,14 @@ function testFloatWindow() {
   // move / resize 在拖动中每帧都来；一次写盘就是一次全量加密 + 备份，不攒会拖成幻灯片
   ok(
     '连续事件要防抖，不能每帧写一次配置',
-    /on\('move', rememberSoon\)/.test(float) && /on\('resize', rememberSoon\)/.test(float) && /scheduleRemember\(panel\)/.test(float),
+    /on\('move', rememberSoon\)/.test(float) && /on\('resize', rememberSoon\)/.test(float) && /scheduleRemember\(g\)/.test(float),
   )
-  ok('攒够时间才落盘', /setTimeout\(\(\) => \{[\s\S]{0,180}?this\.remember\(panel\)/.test(float))
-  ok('收窗前把没落盘的都补上（拖完立刻关窗也要记住）', /close\(panel\) \{[\s\S]{0,700}?this\.remember\(panel\)/.test(float))
+  ok('攒够时间才落盘', /setTimeout\(\(\) => \{[\s\S]{0,180}?this\.remember\(g\)/.test(float))
+  ok(
+    '收窗前把没落盘的都补上（拖完立刻关窗也要记住）',
+    /close\(panel\) \{[\s\S]{0,300}?this\.flushPending\(g\)/.test(float) &&
+      /flushPending\(g\) \{[\s\S]{0,700}?this\.remember\(g\)/.test(float),
+  )
   ok('记的是位置和大小', /getPosition\(\)/.test(float) && /getSize\(\)/.test(float))
   ok('没记住过就居中（别落在看不见的角落）', /opts\.center = true/.test(float))
 
@@ -1536,18 +1546,21 @@ function testFloatWindow() {
      还会把开关写成 false。屏幕上窗口明明还在，所以光看画面完全看不出来。 */
   ok(
     '旧窗口的 closed 不许算在当前窗口头上',
-    /if \(this\.wins\[panel\] !== w\) return/.test(float),
-    '重建时旧窗的 closed 晚一步到，会把新窗引用清掉、还会把开关写成 false',
+    /onClosed\(g, w\) \{[\s\S]{0,200}?this\.groups\.indexOf\(g\)[\s\S]{0,80}?if \(idx < 0\) return/.test(float),
+    '合并 / 拆分时旧窗的 closed 晚一步到，会把新窗的开关写成 false',
   )
   ok(
     '手动关窗才把开关拨回去（内容回到弹幕姬）',
-    /closed[\s\S]{0,600}?patchConfig\(\{ panels: \{ \[panel\]: \{ opened: false \} \} \}\)/.test(float),
+    /closed[\s\S]{0,600}?patch\.panels\[p\] = \{ opened: false \}/.test(float) && /this\.o\.patchConfig\(patch\)/.test(float),
   )
   ok(
     'close() 先摘引用再关窗（好让 closed 认出这是「我们关的」）',
-    /delete this\.wins\[panel\][\s\S]{0,400}?w\.close\(\)/.test(float),
+    /destroyGroup\(g\) \{[\s\S]{0,400}?this\.groups\.splice\(idx, 1\)[\s\S]{0,900}?g\.win\.destroy\(\)/.test(float),
   )
-  ok('close() 也会把没落盘的旋钮补上', /close\(panel\) \{[\s\S]{0,200}?setTimers\[panel\]/.test(float))
+  ok(
+    'close() 也会把没落盘的旋钮补上',
+    /flushPending\(g\) \{[\s\S]{0,200}?setTimers\[g\.id\]/.test(float) && /close\(panel\) \{[\s\S]{0,300}?flushPending\(g\)/.test(float),
+  )
   ok('sync 串行化（并发开关会互相踩）', /this\.queues\[panel\]/.test(float))
   ok('启动时把上次开着的浮窗都带回来', /async restore\(\)/.test(float) && /ensureFloats\(\)[\s\S]{0,120}\.restore\(\)/.test(main))
   ok('主窗口关了要连浮窗一起收掉', /win\.on\('closed'[\s\S]{0,120}?floats\.closeAll\(\)/.test(main))
@@ -1568,8 +1581,8 @@ function testFloatWindow() {
   ok('收到收起指令但窗没开着也留一笔', /并没有开着/.test(main))
 
   // ---- 浮窗内调旋钮：上窗立刻生效，落盘攒 400ms（拖滑块每帧写盘会把拖动拖成幻灯片）----
-  ok('set() 当场把旋钮落到窗口上', /set\(panel, patch\) \{[\s\S]{0,300}?applyTo\(this\.wins\[panel\], c\)/.test(float))
-  ok('落盘有防抖', /setTimers\[panel\] = setTimeout/.test(float) && /this\.setTimers = \{\}/.test(float))
+  ok('set() 当场把旋钮落到窗口上', /set\(panel, patch\) \{[\s\S]{0,300}?applyTo\(g\.win, c/.test(float))
+  ok('落盘有防抖', /setTimers\[key\] = setTimeout/.test(float) && /this\.setTimers = \{\}/.test(float))
 
   // ---- 配置与 IPC ----
   ok('store 里有 float.panels 这一段', /panels: \{[\s\S]{0,1200}?alwaysOnTop/.test(store) === false || /panels: \{/.test(store))
@@ -1598,25 +1611,44 @@ function testFloatWindow() {
      观众/礼物/音乐塞进各自卡片头部（actions 插槽），弹幕浮窗贴列表右上角（胶囊）。 */
   ok(
     '设置/× 融进各面板自己的 UI（头部 actions 插槽 + 弹幕右上角胶囊）',
-    /actions=\{winButtons\}/.test(shell) && /float-topline/.test(shell) &&
+    /actions=\{buttons\}/.test(shell) && /float-topline/.test(shell) &&
       /actions\?: React\.ReactNode/.test(vl) && /actions\?: React\.ReactNode/.test(ph) && /actions\?: React\.ReactNode/.test(mc) &&
       /\{actions\}/.test(vl) && /\{actions\}/.test(ph) && /\{actions\}/.test(mc),
   )
-  ok('拖拽靠贴顶的隐形条（卡片头部被当成标题栏用）', /\.float-dragstrip \{[\s\S]{0,200}?-webkit-app-region: drag;/.test(css) && /\.float-shell \.side-card__head \.float-tbtn \{[\s\S]{0,120}?z-index: 27/.test(css))
-  ok('浮窗按钮在拖拽区之外（不然点不到）', /\.float-tbtn \{[\s\S]{0,160}?-webkit-app-region: no-drag;/.test(css))
+  /* 用户实测：-webkit-app-region: drag 拖到屏幕顶上，Windows 11 会弹分屏布局、
+     松手还直接变全屏 —— 改成手动拖拽（抓手 → 主进程按光标挪窗口），系统全程不知情。 */
+  ok(
+    '拖拽是手动的：样式和外壳里不许再有 -webkit-app-region（那会招来 Win11 分屏 / 全屏）',
+    !/^\s*-webkit-app-region\s*:/m.test(css) && !/-webkit-app-region/.test(shell),
+  )
+  ok(
+    '每一格顶上有一条看得见的抓手（用户说「哪里能拖不明确」）',
+    /className="float-pane__grip"/.test(shell) &&
+      /onPointerDown=\{\(e\) => onGripDown\(e, p\)\}/.test(shell) &&
+      /api\.float\?\.dragStart\?\.\(p\)/.test(shell) &&
+      /\.float-pane__grip \{[\s\S]{0,200}?cursor: grab/.test(css) &&
+      /\.float-pane__grip::before \{[\s\S]{0,300}?border-radius: 999px/.test(css),
+  )
+  ok(
+    '浮窗按钮盖在抓手上面（不然点不到）',
+    /\.float-pane__grip \{[\s\S]{0,200}?z-index: 26/.test(css) &&
+      /\.float-shell \.side-card__head \.float-tbtn \{[\s\S]{0,120}?z-index: 27/.test(css) &&
+      /\.float-topline \{[\s\S]{0,200}?z-index: 27/.test(css),
+  )
   ok('顶条没有意义不明的连接点（用户点名去掉）', !/float-chrome__dot/.test(shell) && !/float-chrome__dot/.test(css))
   ok(
     '点 × 收回走主进程接口（收回不是设置弹层里的一个按钮）',
-    /onClick=\{closeFloat\}/.test(shell) &&
-      /api\.float\?\.close\(panel\)/.test(shell) &&
-      !/<Button[\s\S]{0,80}onClick=\{closeFloat\}/.test(shell),
+    /onClick=\{\(\) => closeFloat\(p\)\}/.test(shell) &&
+      /api\.float\?\.close\(p\)/.test(shell) &&
+      !/<Button[\s\S]{0,80}onClick=\{\(\) => closeFloat/.test(shell),
   )
   ok('设置弹层里有不透明度和字体大小', /不透明度/.test(shell) && /字体大小/.test(shell) && /opacity: v \/ 100/.test(shell) && /scale: v/.test(shell))
   /* 之前滑块受控于主进程回流的状态：拖完要等一次 IPC 往返才回显，
      松手那一拍先弹回旧值再应用 —— 用户说的「不跟手、还回弹一下」。 */
   ok(
     '旋钮一拖就改本地并立即发主进程，不用回流盖回来（防回弹）',
-    /setKnobs\(\{ \.\.\.eff, \.\.\.p \}\)/.test(shell) && !/setTimer\.current = window\.setTimeout/.test(shell),
+    /setKnobs\(\{ opacity: effOpacity, scale: effScale, \.\.\.p \}\)/.test(shell) &&
+      !/setTimer\.current = window\.setTimeout/.test(shell),
     '受控于主进程回流的值 = 拖完先弹回旧值再应用',
   )
   /* 字体大小（zoom）会缩放整个界面 —— 跟手调的话滑块自己也跟着位移，拖不准。
@@ -1677,6 +1709,121 @@ function testFloatWindow() {
     '弹幕页和浮窗外壳都用可选链挡旧主进程的 undefined',
     /api\.float\s*\?\.\s*state\(\)/.test(dpage) && /api\.float\s*\?\.\s*state\(\)/.test(shell),
     '主进程批次旧时 .state() 是同步抛，不是 rejected promise，只有可选链 + try 挡得住',
+  )
+
+  // ---- 拖动与合并（Blender 式：拖到别的浮窗边上就并进去） ----
+  /* 拖动是手动的：渲染层按住抓手 → 主进程按光标位置挪窗口（16ms 轮询），
+     松手时落在落点里就合并。系统全程不知情，所以不会招来 Win11 的分屏 / 全屏。 */
+  const tree = require('../electron/float.cjs')
+  ok(
+    '布局树工具都导出',
+    ['leaf', 'split', 'leavesOf', 'leafRects', 'replaceLeaf', 'removeLeaf', 'isValidLayout'].every(
+      (k) => typeof tree[k] === 'function',
+    ),
+  )
+  const vTree = tree.split('v', 0.5, tree.leaf('danmaku'), tree.leaf('viewers'))
+  ok('先序第一个叶子就是宿主', JSON.stringify(tree.leavesOf(vTree)) === JSON.stringify(['danmaku', 'viewers']))
+  const vRects = tree.leafRects(vTree, { x: 0, y: 0, w: 400, h: 600 })
+  ok(
+    '上下分叉：上面一半、下面一半',
+    vRects.danmaku.y === 0 && vRects.danmaku.h === 300 && vRects.viewers.y === 300 && vRects.viewers.h === 300,
+    vRects,
+  )
+  const hTree = tree.split('h', 0.25, tree.leaf('danmaku'), tree.leaf('viewers'))
+  const hRects = tree.leafRects(hTree, { x: 0, y: 0, w: 400, h: 600 })
+  ok(
+    '左右分叉：左边按比例、右边补齐',
+    hRects.danmaku.w === 100 && hRects.viewers.x === 100 && hRects.viewers.w === 300,
+    hRects,
+  )
+  const three = tree.split('v', 0.5, hTree, tree.leaf('music'))
+  ok('三格：左上 / 右上 / 底部', JSON.stringify(tree.leavesOf(three)) === JSON.stringify(['danmaku', 'viewers', 'music']))
+  ok('摘掉一格后剩下的塌缩成那一半', JSON.stringify(tree.leavesOf(tree.removeLeaf(vTree, 'danmaku'))) === JSON.stringify(['viewers']))
+  ok('摘掉三格里的一格，中间那层不塌', JSON.stringify(tree.leavesOf(tree.removeLeaf(three, 'viewers'))) === JSON.stringify(['danmaku', 'music']))
+  ok('只换那一格', JSON.stringify(tree.leavesOf(tree.replaceLeaf(three, 'music', () => tree.leaf('gifts')))) === JSON.stringify(['danmaku', 'viewers', 'gifts']))
+  ok(
+    '坏布局一律当没有（老配置 / 被手改坏的）',
+    !tree.isValidLayout({ t: 'leaf', p: 'nope' }) &&
+      !tree.isValidLayout({ t: 'split', dir: 'x', r: 0.5, a: tree.leaf('danmaku'), b: tree.leaf('viewers') }) &&
+      !tree.isValidLayout({ t: 'split', dir: 'v', r: 0, a: tree.leaf('danmaku'), b: tree.leaf('viewers') }) &&
+      !tree.isValidLayout(null),
+  )
+  ok('好布局认', tree.isValidLayout(three) && tree.isValidLayout(tree.leaf('danmaku')))
+
+  ok(
+    '上下合并：与宿主等宽，高度各分一半',
+    /split\('v', 0\.5, node, src\.layout\)/.test(float) && /split\('v', 0\.5, src\.layout, node\)/.test(float),
+  )
+  ok(
+    '左右合并：高度不变，宽度各分一半',
+    /split\('h', 0\.5, node, src\.layout\)/.test(float) && /split\('h', 0\.5, src\.layout, node\)/.test(float),
+  )
+  ok(
+    '合并不拉长宿主窗口（只有放不下两格才长一点，且夹进工作区）',
+    /MIN_PANE_H \* 2/.test(float) &&
+      /MIN_PANE_W \* 2/.test(float) &&
+      /this\.fit\(tb\.x, tb\.y, width, height\)/.test(float) &&
+      /fit\(x, y, width, height\) \{[\s\S]{0,400}?workArea/.test(float),
+  )
+  ok(
+    '透明度 / 字号继承宿主，并写进被并进来的每一格',
+    /patch\.panels\[p\] = \{ opacity: host\.opacity, scale: host\.scale \}/.test(float),
+  )
+  ok(
+    '合并没有尺寸补间（每 16ms 改一次窗口大小，底部 UI 会跟着抖）',
+    !/tween\(win, to/.test(float) && !/this\.tweens/.test(float),
+  )
+  ok('落点只在四边（落在正中间 = 路过，不合并）', /const EDGE = 0\.28/.test(float) && /return null/.test(float))
+  ok('多格窗口的底部 / 顶部正中间是整窗档（能拼出三格）', /const MID = 0\.2/.test(float) && /kind: 'root'/.test(float))
+  ok(
+    '落点预览只发给目标窗口，换目标就把上一扇撤掉',
+    /this\.sendDock\(null\)/.test(float) && /this\.sendTo\(prev, 'float:dock', null\)/.test(float),
+  )
+  ok('拖动中窗口压在最上面（不然会被目标窗口盖住）', /setAlwaysOnTop\(true, 'screen-saver'\)/.test(float))
+  ok(
+    '拖宿主那一格 = 整扇窗一起动（不拆）；拖别的格才先拆成独立窗口',
+    /g\.panels\.length > 1 && panel !== g\.panels\[0\]/.test(float) && /this\.detach\(g, panel\)/.test(float),
+  )
+  ok('拆出来的那扇按它原来那一格的矩形摆（不会跳）', /detach\(g, panel\) \{[\s\S]{0,600}?leafRects/.test(float))
+  ok(
+    '合并窗记进 float.groups，重启按分组还原',
+    /saveGroups\(\)/.test(float) &&
+      /Array\.isArray\(cfg\.groups\)/.test(float) &&
+      /createGroup\(layout, entry\.bounds \|\| null\)/.test(float),
+  )
+  ok('合并窗被手动关掉时每一格都回到弹幕姬', /for \(const p of g\.panels\) patch\.panels\[p\] = \{ opened: false \}/.test(float))
+  ok(
+    '合并窗里收起一格，剩下的接着用同一扇窗',
+    /g\.panels\.length <= 1\) \{[\s\S]{0,120}?this\.destroyGroup\(g\)/.test(float) &&
+      /removeLeaf\(g\.layout, panel\)/.test(float),
+  )
+  ok(
+    '透明度 / 字号是窗口级的：同组每一格都跟着写',
+    /const shared = patch && \('opacity' in patch \|\| 'scale' in patch\)/.test(float),
+  )
+  ok('拖动三个 IPC 都在', /'float:drag:start'/.test(main) && /'float:drag:end'/.test(main) && /'float:layout'/.test(main))
+  ok('伪造光标只给 e2e 用（真实运行不认）', /process\.env\.CP_E2E \? at : null/.test(main))
+  ok('预加载把 at 透传下去', /dragStart: \(panel, at\) => ipcRenderer\.invoke\('float:drag:start', panel, at\)/.test(preload))
+  ok(
+    '落点预览按百分比摆（窗口自身有 zoom，DIP 不能当 CSS 像素用）',
+    /bw: b\.width, bh: b\.height/.test(float) &&
+      /const pct = /.test(shell) &&
+      /left: pct\(dockRect\?\.x, dockRect\?\.bw\)/.test(shell) &&
+      /bw: number[\s\S]{0,80}?bh: number/.test(apiTs),
+  )
+  ok(
+    '每一扇浮窗都要接住松手（拖动中那一格可能已经被拆到别的窗口）',
+    /armDragEnd/.test(shell) && /api\.float\?\.onDrag\?\.\(\(s\) => \{[\s\S]{0,120}?armDragEnd\(\)/.test(shell),
+  )
+  ok(
+    '渲染层按布局树摆格子，分叉中间留 4px 的缝',
+    /float-split__cell/.test(shell) &&
+      /float-split__gap/.test(shell) &&
+      /\.float-split__gap \{[\s\S]{0,120}?flex: 0 0 4px/.test(css),
+  )
+  ok(
+    '预览几何用上一帧 + CSS 过渡（换落点时滑过去）',
+    /setDockRect\(dock\)/.test(shell) && /\.float-dock \{[\s\S]{0,600}?transition:[\s\S]{0,300}?left 140ms/.test(css),
   )
   ok(
     '调用失败要说出声，不许静默吞',
@@ -1817,7 +1964,7 @@ function testViewers() {
   ok('卡片标出「多久之前更新的」', /秒前更新/.test(vl) && /分钟前更新/.test(vl))
   ok('失败时挂一条「没更新上」的提示，不装作没事', /side-card__warn/.test(vl) && /没更新上/.test(vl))
   ok('提示带上了具体原因', /没更新上：\{s\.error\}/.test(vl))
-  ok('顺带说明榜单本身有延迟（不然「刚发弹幕没上榜」会被当成坏了）', /刚互动的人要过一会儿才上榜/.test(vl))
+  ok('榜单延迟那句说明去掉了（用户点名不要）', !/刚互动的人要过一会儿才上榜/.test(vl) && !/side-card__foot/.test(vl))
   ok('这条提示的样式在', /\.side-card__warn \{/.test(read('src/styles.css')))
   ok('「多少秒前」不许自己算死（要跟着时间走字）', /setInterval\(\(\) => setNow\(Date\.now\(\)\)/.test(vl))
 
@@ -1881,7 +2028,11 @@ function testViewers() {
   // 文案纪律：说清楚「哪些人不在里面」，否则主播会把它当在线人数用
   ok('卡片里写明「纯潜水观众两边都不出现」', /纯潜水观众两边都不出现/.test(page))
   ok('卡片里讲清了两份名单的来源', /高能榜/.test(page) && /在线用户/.test(page))
-  ok('观众列表那条也写了不等于观看人数', /不等于观看人数/.test(read('src/components/ViewersList.tsx')))
+  ok(
+    '观众列表底部那两条说明去掉了（用户点名不要）',
+    !/side-card__foot/.test(read('src/components/ViewersList.tsx')) &&
+      !/在线的人和榜上的人并在一起/.test(read('src/components/ViewersList.tsx')),
+  )
 
   // ---- 弹幕页右侧栏 ----
   const dp = read('src/pages/DanmakuPage.tsx')
@@ -1992,7 +2143,10 @@ function testViewers() {
   ok('没上榜的人排名栏画「-」，不是行号', /v\.onRank \? i \+ 1 : '-'/.test(vl))
   ok('没上榜的人不画贡献值（0 看着像真投喂了 0 元）', /v\.onRank && <span className="vlist__score">/.test(vl))
   ok('在线名单掉了要说出来，不能装作没这回事', /在线名单没拿到/.test(vl))
-  ok('文案纪律仍然是「不等于观看人数」', /不等于观看人数/.test(vl))
+  ok(
+    '文案纪律：界面上的文案不许把这份名单叫「观看人数 / 观众总数」',
+    !/<div>[^<]*观看人数/.test(vl) && !/<div>[^<]*观众总数/.test(vl),
+  )
   ok('「-」那一栏有单独的样式', /\.vlist__no\.is-dim \{/.test(css))
 
   // ---- 叠加层 ----
@@ -3692,9 +3846,10 @@ function testLiveControls() {
   // 纯数字的名字同理：1234567890 念出来也没人听得懂
   ok('纯数字的名字也改念', speakableName('3706983133743519') === '一个b站用户', speakableName('3706983133743519'))
   ok('正常昵称原样不动', speakableName('小明') === '小明')
-  // 自己起的名里带几个数字是常态，不能一杆子全打掉
-  ok('名字里夹数字的照念', speakableName('小明2333') === '小明2333', speakableName('小明2333'))
-  ok('短数字不当成默认名', speakableName('12345') === '12345', speakableName('12345'))
+  // 自己起的名里带几个数字是常态：3 位以内照念，4 位以上那一串换掉
+  ok('3 位数字照念', speakableName('小明233') === '小明233', speakableName('小明233'))
+  ok('4 位数字就换掉', speakableName('小明2333') === '小明一串数字', speakableName('小明2333'))
+  ok('短数字不当成默认名（整名不换）', speakableName('12345') === '一串数字', speakableName('12345'))
   ok(
     '关掉开关就念原名',
     speakableName('bili_3706983133743519', { renameDefaultUser: false }) === 'bili_3706983133743519',
@@ -3713,6 +3868,19 @@ function testLiveControls() {
   const DEFAULTS = readStoreDefaults()
   ok('默认开着「默认昵称不念数字」', DEFAULTS.tts?.renameDefaultUser === true)
   ok('默认称呼就是「一个b站用户」', DEFAULTS.tts?.defaultUserName === '一个b站用户')
+  ok('默认开着「名字里的长数字不念」', DEFAULTS.tts?.renameDigitRun === true)
+  ok('数字串默认念作「一串数字」', DEFAULTS.tts?.digitRunText === '一串数字')
+
+  /* ---------------- 名字里的长数字串 ----------------
+     默认昵称之外，名字里夹着的 4 位以上连续数字只换那一串，名字其余部分照念。 */
+  ok('名字里的长数字换成「一串数字」', speakableName('小明20240101') === '小明一串数字', speakableName('小明20240101'))
+  ok('名字里多处数字串都换', speakableName('a1234b5678') === 'a一串数字b一串数字', speakableName('a1234b5678'))
+  ok('数字串称呼可以自己改', speakableName('小明20240101', { digitRunText: '一串神秘数字' }) === '小明一串神秘数字')
+  ok('数字串称呼填成空白回落默认', speakableName('小明20240101', { digitRunText: '   ' }) === '小明一串数字')
+  ok('关掉开关就念原名', speakableName('小明20240101', { renameDigitRun: false }) === '小明20240101')
+  ok('称呼里的 $ 不会被当成替换模式', speakableName('小明1234', { digitRunText: '$&' }) === '小明$&', speakableName('小明1234', { digitRunText: '$&' }))
+  ok('默认昵称仍归整名替换管', speakableName('bili_3706983133743519', { renameDigitRun: false }) === '一个b站用户')
+  ok('默认昵称关掉时不被数字串规则改写', speakableName('bili_3706983133743519', { renameDefaultUser: false }) === 'bili_3706983133743519')
 
   // 光有函数不够 —— 真正念出口的那几处都得走这道转换
   {
@@ -4927,7 +5095,7 @@ function testVideoQueue() {
 
   // ---- 浮窗也有音量/静音 ----
   ok('浮窗设置里有静音开关', /静音（视频声音）/.test(read('src/float/FloatShell.tsx')) && /musicMuted/.test(read('src/float/FloatShell.tsx')))
-  ok('浮窗头部有常驻静音按钮（等控件条浮出来太慢）', /toggleMute/.test(read('src/float/FloatShell.tsx')))
+  ok('浮窗头部有常驻静音按钮（等控件条浮出来太慢）', /patchMuted\(p, !musicMuted\)/.test(read('src/float/FloatShell.tsx')))
   ok('浮窗静音记在配置里（关掉重开还是静音）', /muted: c\.muted/.test(read('electron/float.cjs')) && /muted: f\.muted === true/.test(read('electron/float.cjs')))
   ok('渲染层接口齐（videoAudio）', /videoAudio/.test(preload) && /music:videoAudio/.test(main) && /videoAudio/.test(apiTs))
 

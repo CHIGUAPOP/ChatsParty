@@ -1,21 +1,23 @@
 'use strict'
 
 /**
- * 桌面浮窗 —— 一共四个：弹幕 / 当前观众 / 礼物·付费留言 / 音乐控制台。
+ * 桌面浮窗 —— 四个面板（弹幕 / 当前观众 / 礼物·付费留言 / 音乐控制台）。
  *
- * 每个浮窗就是主窗口里对应区域的一份「弹出版」：主窗口里点区域右上角的圆点
- * 「弹出为浮窗」，那块区域就收进浮窗里（主窗口里不再显示）；浮窗里点 × 收回，
- * 内容回到主窗口。开着的时候互不重复显示，关掉必然物归原主。
+ * 每个面板可以单独弹成一个无边框小窗，也可以像 Blender 的功能区那样**拖到一起合并**：
+ * 把 B 拖到 A 的底边 → 上下合成一个与 A 等宽的窗口；拖到侧边 → 左右合并；
+ * 拖到「已经左右合并的窗口」的底部正中间 → 变成 左上 / 右上 / 底部 三格。
+ * 合并后透明度、字号跟宿主（A）走；再把其中一格拖出去，就拆回独立窗口。
+ *
+ * 拖动是**手动**的：渲染层按住抓手 → 主进程按光标位置挪窗口。不是系统的
+ * `-webkit-app-region: drag` —— 那等于把窗口当标题栏拖，拖到屏幕顶上 Windows 11
+ * 会弹分屏布局、松手还会变全屏。手动拖动系统全程不知情，也就不会插一脚。
  *
  * 浮窗加载的是**应用渲染层本尊**（?float=<panel> 只渲染那一个区域），
- * 不是 OBS 叠加层 —— 所以样式跟弹幕功能区一模一样（同一套 M3 设计令牌），
- * 弹幕浮窗还能直接发弹幕（它有同样的 preload，走同一批 IPC）。
+ * 不是 OBS 叠加层 —— 所以样式跟弹幕功能区一模一样（同一套 M3 设计令牌）。
  *
- * ⚠️ 窗口一律**不透明**（PANEL_BG 底板，页面里没有标题栏 —— 顶条整条可拖，
- * 右上角只有设置按钮和 ×；透明度旋钮由渲染层写在内容区 CSS 上，顶条始终不透明）。
- * 为什么不用纯透明：透明窗要 Chromium 走 GPU 合成路径，而本程序为了兼容
- * 无 GPU / 受限环境，启动时就 `disableHardwareAcceleration()` +
- * `disable-gpu-compositing`（见 main.cjs 顶部）。两者一撞，透明窗在屏幕上
+ * ⚠️ 窗口一律**不透明**（PANEL_BG 底板）。为什么不用纯透明：透明窗要 Chromium 走
+ * GPU 合成路径，而本程序为了兼容无 GPU / 受限环境，启动时就 `disableHardwareAcceleration()`
+ * + `disable-gpu-compositing`（见 main.cjs 顶部）。两者一撞，透明窗在屏幕上
  * **一像素都画不出来** —— 实测采样到的是桌面色。
  */
 
@@ -99,8 +101,83 @@ function isOnScreen(x, y, screen) {
   })
 }
 
+/* ------------------------------ 布局树 ------------------------------
+   一扇浮窗 = 一棵二叉树：叶子是面板，分叉是「上下（v）/ 左右（h）」两半，
+   r 是前一半占的比例。渲染层按同一棵树摆格子，主进程按同一棵树算落点。 */
+
+const leaf = (p) => ({ t: 'leaf', p })
+const split = (dir, r, a, b) => ({ t: 'split', dir, r, a, b })
+
+/** 这棵树里有哪些面板（先序，第一个就是「宿主」） */
+function leavesOf(node, out = []) {
+  if (!node) return out
+  if (node.t === 'leaf') {
+    out.push(node.p)
+    return out
+  }
+  leavesOf(node.a, out)
+  leavesOf(node.b, out)
+  return out
+}
+
+/** 每个叶子在窗口里的矩形（窗口内坐标）。给命中测试和落点预览用 */
+function leafRects(node, rect, out = {}) {
+  if (!node) return out
+  if (node.t === 'leaf') {
+    out[node.p] = rect
+    return out
+  }
+  if (node.dir === 'v') {
+    const ha = Math.round(rect.h * node.r)
+    leafRects(node.a, { x: rect.x, y: rect.y, w: rect.w, h: ha }, out)
+    leafRects(node.b, { x: rect.x, y: rect.y + ha, w: rect.w, h: rect.h - ha }, out)
+  } else {
+    const wa = Math.round(rect.w * node.r)
+    leafRects(node.a, { x: rect.x, y: rect.y, w: wa, h: rect.h }, out)
+    leafRects(node.b, { x: rect.x + wa, y: rect.y, w: rect.w - wa, h: rect.h }, out)
+  }
+  return out
+}
+
+/** 把某个叶子换成 make(叶子) 给出的新子树 */
+function replaceLeaf(node, panel, make) {
+  if (!node) return node
+  if (node.t === 'leaf') return node.p === panel ? make(node) : node
+  return { ...node, a: replaceLeaf(node.a, panel, make), b: replaceLeaf(node.b, panel, make) }
+}
+
+/** 摘掉一个叶子。摘掉之后只剩一半的分支直接塌缩成那一半 */
+function removeLeaf(node, panel) {
+  if (!node) return null
+  if (node.t === 'leaf') return node.p === panel ? null : node
+  const a = removeLeaf(node.a, panel)
+  const b = removeLeaf(node.b, panel)
+  if (!a) return b
+  if (!b) return a
+  return { ...node, a, b }
+}
+
+/** 配置文件里读回来的布局树能不能用（老配置、被手改坏的一律当没有） */
+function isValidLayout(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 8) return false
+  if (node.t === 'leaf') return FLOAT_PANELS.includes(node.p)
+  if (node.t !== 'split') return false
+  if (node.dir !== 'h' && node.dir !== 'v') return false
+  const r = Number(node.r)
+  if (!Number.isFinite(r) || r <= 0.02 || r >= 0.98) return false
+  return isValidLayout(node.a, depth + 1) && isValidLayout(node.b, depth + 1)
+}
+
+/** 落点边缘占一格的多少：太宽容易误合并，太窄不好瞄 */
+const EDGE = 0.28
+/** 多格窗口底部 / 顶部正中间那一档：横向偏离中线不超过这个比例才算「中间」 */
+const MID = 0.2
+/** 一格最少要有这么大（跟窗口的最小尺寸一致）。合并时宿主太小就长到刚好放得下两格 */
+const MIN_PANE_W = 220
+const MIN_PANE_H = 180
+
 /**
- * 四个浮窗的管家。
+ * 浮窗管家。
  *
  * @param {object} o
  * @param {string} o.preload            preload 脚本路径（浮窗和主窗口共用同一份）
@@ -116,11 +193,12 @@ function isOnScreen(x, y, screen) {
 class FloatWindows {
   constructor(o) {
     this.o = o || {}
-    /** panel 名 → BrowserWindow。没开的面板没有键 */
-    this.wins = {}
-    /** panel 名 → 记位置用的防抖定时器 */
+    /** 窗口组：[{ id, layout, panels, win }]。一扇窗一组，组里可以有好几格 */
+    this.groups = []
+    this.seq = 1
+    /** 记位置用的防抖定时器，键是组 id */
     this.rememberTimers = {}
-    /** panel 名 → 浮窗内调旋钮的落盘防抖定时器 */
+    /** 组内调旋钮的落盘防抖定时器，键是组 id */
     this.setTimers = {}
     /** panel 名 → sync 串行队列（面板之间互不干扰，各排各的） */
     this.queues = {}
@@ -133,11 +211,16 @@ class FloatWindows {
      * 窗口关掉时要把它的键清掉（id 会被复用）。
      */
     this.applied = {}
-    /**
-     * panel 名 → 上一次落盘的位置/大小。用来挡住「值没变也写一遍」——
-     * 那一笔会绕一圈回到 applyTo 里的 setZoomFactor（整页重排 = 界面抽搐）。
-     */
+    /** 组 id → 上一次落盘的位置/大小。挡住「值没变也写一遍」 */
     this.lastBounds = {}
+    /** 正在进行的拖动 */
+    this.drag = null
+    this.dragTimer = null
+    /** 当前正亮着落点预览的那扇窗 */
+    this.dockTarget = null
+    /** 上一次发出去的落点预览（组 id + 内容）。拖动中每 16ms 都会算一次，
+     *  落点没变就别再发 —— 渲染层收一次就要把整扇窗重画一遍 */
+    this.lastDockKey = ''
   }
 
   say(msg, extra) {
@@ -148,17 +231,37 @@ class FloatWindows {
     }
   }
 
+  cfg() {
+    return this.o.getConfig() || {}
+  }
+
+  panelCfg(panel) {
+    return clampPanel(panel, (this.cfg().panels || {})[panel])
+  }
+
+  /** 整扇窗的旋钮取宿主（第一个叶子）的值 —— 透明度是窗口级的，没法一窗两值 */
+  groupCfg(g) {
+    return this.panelCfg(g.panels[0])
+  }
+
+  groupOfPanel(panel) {
+    return this.groups.find((g) => g.panels.includes(panel) && !g.win.isDestroyed()) || null
+  }
+
+  groupOfSender(sender) {
+    return this.groups.find((g) => !g.win.isDestroyed() && g.win.webContents === sender) || null
+  }
+
   isOpen(panel) {
-    const w = this.wins[panel]
-    return Boolean(w && !w.isDestroyed())
+    return Boolean(this.groupOfPanel(panel))
   }
 
   /** 全量状态。界面据此渲染每个区域的圆点与占位 */
   state() {
-    const cfg = this.o.getConfig() || {}
+    const cfg = this.cfg()
     const panels = {}
     for (const p of FLOAT_PANELS) {
-      const c = clampPanel(p, (cfg.panels || {})[p])
+      const c = this.panelCfg(p)
       panels[p] = {
         opened: this.isOpen(p),
         opacity: c.opacity,
@@ -179,21 +282,38 @@ class FloatWindows {
     }[panel] || panel
   }
 
+  titleOf(g) {
+    return `ChatsParty · ${g.panels.map((p) => this.label(p)).join(' + ')}`
+  }
+
   async open(panel) {
-    if (this.isOpen(panel)) {
-      this.wins[panel].focus()
+    const g = this.groupOfPanel(panel)
+    if (g) {
+      g.win.focus()
       return true
     }
+    await this.createGroup(leaf(panel), null)
+    return true
+  }
+
+  /**
+   * 开一扇浮窗。
+   *
+   * @param {object} layout 布局树
+   * @param {{x?:number,y?:number,width:number,height:number}|null} rect 指定位置与大小
+   *        （拆分 / 恢复合并窗时用）；不给就按面板自己记住的位置来
+   */
+  async createGroup(layout, rect) {
     const { BrowserWindow, screen } = require('electron')
-    const cfg = this.o.getConfig() || {}
-    const c = clampPanel(panel, (cfg.panels || {})[panel])
-    const alwaysOnTop = cfg.alwaysOnTop !== false
+    const panels = leavesOf(layout)
+    const primary = panels[0]
+    const c = this.panelCfg(primary)
+    const alwaysOnTop = this.cfg().alwaysOnTop !== false
     const b = c.bounds
 
     // 跨缩放屏折算：记下的宽高是「那块屏的缩放」下的 DIP 值。拖到一块缩放不同
     // 的屏幕上时 Windows 会重排窗口并触发 resize，被记住的就是折过一遍的数 ——
-    // 不换算的话，关掉再开就会比关闭前大（用户实测）。按物理大小折回目标屏：
-    //   物理像素 = 记下的 DIP × 记下的缩放；新 DIP = 物理像素 ÷ 目标屏缩放
+    // 不换算的话，关掉再开就会比关闭前大（用户实测）。按物理大小折回目标屏。
     let width = b.width
     let height = b.height
     let target = null
@@ -209,13 +329,17 @@ class FloatWindows {
       width = Math.round((b.width * b.sf) / tsf)
       height = Math.round((b.height * b.sf) / tsf)
     }
+    if (rect && Number.isFinite(rect.width) && Number.isFinite(rect.height)) {
+      width = Math.round(rect.width)
+      height = Math.round(rect.height)
+    }
 
     const opts = {
       width,
       height,
       minWidth: 220,
       minHeight: 180,
-      title: `ChatsParty · ${this.label(panel)}`,
+      title: '',
       // 无边框：它本来就该像贴在画面上的一层，不该有系统那条边框
       frame: false,
       // 不透明深色底板。透明窗在本程序里一像素都画不出来（见文件顶部注释）
@@ -232,7 +356,10 @@ class FloatWindows {
         backgroundThrottling: false,
       },
     }
-    if (isOnScreen(b.x, b.y, screen)) {
+    if (rect && Number.isFinite(rect.x) && Number.isFinite(rect.y)) {
+      opts.x = Math.round(rect.x)
+      opts.y = Math.round(rect.y)
+    } else if (isOnScreen(b.x, b.y, screen)) {
       opts.x = b.x
       opts.y = b.y
     } else {
@@ -242,13 +369,14 @@ class FloatWindows {
     }
 
     const w = new BrowserWindow({ ...opts, show: false })
-    this.wins[panel] = w
-    this.say(`打开${this.label(panel)}`)
+    const g = { id: `g${this.seq++}`, layout, panels, win: w }
+    this.groups.push(g)
+    opts.title = this.titleOf(g)
+    this.say(`打开${this.titleOf(g)}`)
 
     this.applyTo(w, c, alwaysOnTop)
     // ⚠️ 这两个监听必须在 load 之前挂：loadURL/loadFile 返回时页面已经加载完，
-    // did-finish-load 和 page-title-updated 都已经发过了 —— 挂晚了就永远等不到
-    //（表现就是缩放失效、窗口标题被页面顶掉）。
+    // did-finish-load 和 page-title-updated 都已经发过了 —— 挂晚了就永远等不到。
     // 缩放是 webContents 上的，加载完再压一次才牢 —— 换页会被重置回 1
     w.webContents.on('did-finish-load', () => {
       try {
@@ -260,22 +388,18 @@ class FloatWindows {
     // 页面自己的 <title> 会盖掉窗口标题 —— 拦下来
     w.webContents.on('page-title-updated', (ev) => {
       ev.preventDefault()
-      w.setTitle(`ChatsParty · ${this.label(panel)}`)
+      w.setTitle(this.titleOf(g))
     })
     try {
-      await this.o.load(w, panel)
+      await this.o.load(w, primary)
     } catch (e) {
       this.say(`加载页面失败：${e?.message || e}`)
-      w.destroy()
-      delete this.wins[panel]
+      this.destroyGroup(g)
       throw e
     }
 
-    // 记住了位置的才要校准：跨缩放屏的「首落」会被双重换算 —— 实测在 150% 的
-    // 副屏上请求 400×600，落地变成 603×902（Electron 创建时按目标屏换算一次，
-    // Windows 的 DPICHANGED 又重排一次）。窗口落定之后再 setBounds 一遍就是
-    // 1:1 精确落位 —— 所以量一量、不对就再摆一遍，摆准了才亮出来。
-    // 不校准的后果：每次关掉重开都可能大一号，remember 把大的记回去，越滚越大。
+    // 记住了位置的才要校准：跨缩放屏的「首落」会被双重换算。窗口落定之后再
+    // setBounds 一遍就是 1:1 精确落位 —— 量一量、不对就再摆一遍，摆准了才亮出来。
     if (opts.x !== undefined) {
       await this.settleBounds(w, { x: opts.x, y: opts.y, width, height })
     }
@@ -283,36 +407,24 @@ class FloatWindows {
 
     // 拖到哪儿、拉成多大都记下来，下次在同一处开。
     // move/resize 每帧都来，全量加密写盘会把拖动拖成幻灯片 —— 攒 400ms
-    const rememberSoon = () => this.scheduleRemember(panel)
+    const rememberSoon = () => this.scheduleRemember(g)
     w.on('move', rememberSoon)
     w.on('moved', rememberSoon)
     w.on('resize', rememberSoon)
     w.on('resized', rememberSoon)
-    w.on('closed', () => {
-      /**
-       * 只有「当前这个窗口」被关掉才算数。
-       * 重建浮窗时旧窗口的 closed 会晚一步到：那时 this.wins[panel] 已经是
-       * 刚建好的新窗口了。不做身份校验的话，旧窗口的这一刻会把新窗口的引用
-       * 清掉、还会把开关写成 false —— 而屏幕上窗口明明还在。
-       */
-      if (this.wins[panel] !== w) return
-      delete this.wins[panel]
-      this.say(`${this.label(panel)}被关掉了（× 或窗框），内容回到弹幕姬`)
-      this.o.patchConfig({ panels: { [panel]: { opened: false } } })
-      this.push()
-    })
+    w.on('closed', () => this.onClosed(g, w))
 
     this.push()
+    this.pushLayout(g)
     const [x, y] = w.getPosition()
     const [ww, hh] = w.getSize()
-    this.say(`${this.label(panel)}已打开 ${ww}×${hh} @ ${x},${y}（不透明度 ${c.opacity}·缩放 ${c.scale}%·置顶 ${alwaysOnTop}）`)
-    return true
+    this.say(`${this.titleOf(g)}已打开 ${ww}×${hh} @ ${x},${y}（不透明度 ${c.opacity}·缩放 ${c.scale}%·置顶 ${alwaysOnTop}）`)
+    return g
   }
 
   /**
    * 落位校准：量到的尺寸和要摆的不一致就再 setBounds 一遍，最多五轮。
    * DPICHANGED 的重排是异步的，所以每一轮之间要留出间隔让它落地。
-   * 单屏（缩放一致）时第一轮就过，一次 setBounds 都不用发。
    */
   async settleBounds(w, rect) {
     for (let i = 0; i < 5; i++) {
@@ -338,10 +450,8 @@ class FloatWindows {
    * 把旋钮落到窗口上。
    *
    * **每个值都先比一下再写**，这不是抠性能，是抠手感：
-   * `setZoomFactor` 会把整页重新布局一遍 —— 页面里挂着 B 站视频 iframe 时，
-   * 一次重排就是画面整个重画。而这个函数会被**每一次**配置变更调到，
-   * 包括「拖动位置松手后 400ms 的那次落盘」（store 写完 → config:changed →
-   * syncAll → 这里）。结果就是：**收起浮窗的瞬间整个界面抽一下**。
+   * `setZoomFactor` 会让整页重新布局一遍 —— 页面里挂着 B 站视频 iframe 时，
+   * 一次重排就是画面整个重画。而这个函数会被**每一次**配置变更调到。
    * 值没变就别碰它，抽搐自然没了。
    */
   applyTo(w, c, alwaysOnTop) {
@@ -350,11 +460,10 @@ class FloatWindows {
      * 透明度**必须走窗口级 setOpacity**（DWM 层，本机禁了 GPU 合成也有效）。
      * 试过让渲染层把 opacity 写在内容区 CSS 上 —— 窗口底板是不透明的深色，
      * 内容淡下去只是「深底上更暗」，永远透不到窗后的桌面，用户看着就是「没生效」。
-     * 代价是整扇窗（含文字）一起淡 —— DWM 是逐像素乘 alpha，没法让文字例外
-     * （每像素透明要 transparent 窗口，本机画不出来，见文件顶注释）。
+     * 代价是整扇窗（含文字）一起淡 —— DWM 是逐像素乘 alpha，没法让文字例外。
      *
-     * 所以拖一条**可读性曲线**抬低端：滑块 100% → 实际 100%（完全一致），
-     * 50% → 68%，20% → 41% —— 拉得再低文字也不会淡成影子。
+     * 所以拖一条**可读性曲线**抬低端：滑块 100% → 实际 100%，50% → 68%，
+     * 20% → 41% —— 拉得再低文字也不会淡成影子。
      * 配合渲染层 is-dim（低不透明度时文字加阴影、次要文字提亮）双保险。
      */
     const wantOpacity = Math.pow(c.opacity, 0.55)
@@ -386,35 +495,72 @@ class FloatWindows {
     }
   }
 
-  close(panel) {
-    // 收之前把两笔没落盘的都补上：旋钮刚拖完、位置刚拖完就关窗的话
-    if (this.setTimers[panel]) {
-      clearTimeout(this.setTimers[panel])
-      this.setTimers[panel] = null
-      const cur = (this.o.getConfig() || {}).panels || {}
-      const c = clampPanel(panel, cur[panel])
-      this.o.patchConfig({ panels: { [panel]: { opacity: c.opacity, scale: c.scale, muted: c.muted } } })
+  /**
+   * 窗口被真的关掉了（不是我们主动拆 / 并掉的）。
+   *
+   * 身份校验靠「还在不在 this.groups 里」：合并、拆分时旧窗口的 closed 会晚一步到，
+   * 那时它早就被摘出去了，不能再把开关拨回关。
+   */
+  onClosed(g, w) {
+    const idx = this.groups.indexOf(g)
+    if (idx < 0) return
+    this.groups.splice(idx, 1)
+    this.clearApplied(w.id)
+    this.say(`${this.titleOf(g)}被关掉了（× 或窗框），内容回到弹幕姬`)
+    const patch = { panels: {} }
+    for (const p of g.panels) patch.panels[p] = { opened: false }
+    this.o.patchConfig(patch)
+    this.saveGroups()
+    this.push()
+  }
+
+  clearApplied(winId) {
+    // 窗口 id 会被复用，留着旧值会让下一个复用这个 id 的窗口跳过 setOpacity/setZoomFactor
+    for (const k of Object.keys(this.applied)) if (k.startsWith(`${winId}:`)) delete this.applied[k]
+  }
+
+  /** 把一扇窗连同它的引用一起清掉（不写 opened —— 调用方自己决定要不要写） */
+  destroyGroup(g) {
+    const idx = this.groups.indexOf(g)
+    if (idx >= 0) this.groups.splice(idx, 1)
+    if (this.rememberTimers[g.id]) {
+      clearTimeout(this.rememberTimers[g.id])
+      delete this.rememberTimers[g.id]
     }
-    // 收之前先把「顺手记一笔」补上：用户拖完立刻关窗的话，那一笔还没落盘
-    if (this.rememberTimers[panel]) {
-      clearTimeout(this.rememberTimers[panel])
-      this.rememberTimers[panel] = null
-      this.remember(panel)
+    if (this.setTimers[g.id]) {
+      clearTimeout(this.setTimers[g.id])
+      delete this.setTimers[g.id]
     }
-    const w = this.wins[panel]
-    if (!this.isOpen(panel)) return
-    // 先把引用摘掉再关：closed 回调靠 this.wins[panel] === w 判断「是不是我们关的」，
-    // 摘掉之后它就不会把开关拨回关（那是对「用户点浮窗里的 ×」才做的处理）
-    const goneId = w.id
-    delete this.wins[panel]
-    // 顺手把「已经写上去的值」也清掉：窗口 id 会被复用，
-    // 留着旧值会让下一个复用这个 id 的窗口跳过 setOpacity/setZoomFactor
-    for (const k of Object.keys(this.applied)) if (k.startsWith(`${goneId}:`)) delete this.applied[k]
+    delete this.lastBounds[g.id]
+    this.clearApplied(g.win.id)
     try {
-      w.close()
+      g.win.destroy()
     } catch {
-      /* noop */
+      /* 已经没了 */
     }
+  }
+
+  /** 收起一个面板。合并窗里收起其中一格，剩下几格接着用同一扇窗 */
+  close(panel) {
+    const g = this.groupOfPanel(panel)
+    if (!g) return
+    this.flushPending(g)
+    if (g.panels.length <= 1) {
+      this.destroyGroup(g)
+    } else {
+      const next = removeLeaf(g.layout, panel)
+      g.layout = next
+      g.panels = leavesOf(next)
+      this.applyTo(g.win, this.groupCfg(g), this.cfg().alwaysOnTop !== false)
+      try {
+        g.win.setTitle(this.titleOf(g))
+      } catch {
+        /* noop */
+      }
+      this.pushLayout(g)
+    }
+    this.o.patchConfig({ panels: { [panel]: { opened: false } } })
+    this.saveGroups()
     this.say(`${this.label(panel)}已收起，内容回到弹幕姬`)
     this.push()
   }
@@ -423,20 +569,48 @@ class FloatWindows {
     for (const p of FLOAT_PANELS) this.close(p)
   }
 
+  /** 收之前把两笔没落盘的都补上：旋钮刚拖完、位置刚拖完就关窗的话 */
+  flushPending(g) {
+    if (this.setTimers[g.id]) {
+      clearTimeout(this.setTimers[g.id])
+      this.setTimers[g.id] = null
+      const c = this.groupCfg(g)
+      const patch = { panels: {} }
+      for (const p of g.panels) patch.panels[p] = { opacity: c.opacity, scale: c.scale }
+      this.o.patchConfig(patch)
+    }
+    if (this.rememberTimers[g.id]) {
+      clearTimeout(this.rememberTimers[g.id])
+      this.rememberTimers[g.id] = null
+      this.remember(g)
+    }
+  }
+
   /** 浮窗里的设置弹层改了透明度 / 字体大小：上窗立刻生效，落盘攒 400ms */
   set(panel, patch) {
-    const cur = (this.o.getConfig() || {}).panels || {}
-    const merged = {
-      ...(cur[panel] || {}),
-      ...(patch || {}),
-    }
+    const g = this.groupOfPanel(panel)
+    const cur = this.cfg().panels || {}
+    const merged = { ...(cur[panel] || {}), ...(patch || {}) }
     const c = clampPanel(panel, merged)
-    if (this.isOpen(panel)) this.applyTo(this.wins[panel], c)
+    if (g) this.applyTo(g.win, c, this.cfg().alwaysOnTop !== false)
+    // 透明度 / 字号是窗口级的：同组每一格都跟着写，免得拆出去以后各走各的
+    const shared = patch && ('opacity' in patch || 'scale' in patch)
+    const key = g ? g.id : panel
     // 拖滑块时每帧都到这里，全量加密写盘会把拖动拖成幻灯片 —— 攒一下
-    if (this.setTimers[panel]) clearTimeout(this.setTimers[panel])
-    this.setTimers[panel] = setTimeout(() => {
-      this.setTimers[panel] = null
-      this.o.patchConfig({ panels: { [panel]: { opacity: c.opacity, scale: c.scale, muted: c.muted } } })
+    if (this.setTimers[key]) clearTimeout(this.setTimers[key])
+    this.setTimers[key] = setTimeout(() => {
+      this.setTimers[key] = null
+      const p = { panels: {} }
+      const names = g && this.groups.includes(g) ? g.panels : [panel]
+      for (const name of names) {
+        p.panels[name] =
+          name === panel
+            ? { opacity: c.opacity, scale: c.scale, muted: c.muted }
+            : shared
+              ? { opacity: c.opacity, scale: c.scale }
+              : {}
+      }
+      this.o.patchConfig(p)
       this.push()
     }, 400)
     return c
@@ -461,9 +635,10 @@ class FloatWindows {
   }
 
   async applySync(panel) {
-    const cfg = this.o.getConfig() || {}
+    const cfg = this.cfg()
     const want = (cfg.panels || {})[panel]?.opened === true
-    if (want && !this.isOpen(panel)) {
+    const g = this.groupOfPanel(panel)
+    if (want && !g) {
       try {
         await this.open(panel)
       } catch (e) {
@@ -471,83 +646,103 @@ class FloatWindows {
       }
       return
     }
-    if (!want && this.isOpen(panel)) {
+    if (!want && g) {
       this.close(panel)
       return
     }
-    if (want) {
-      const c = clampPanel(panel, (cfg.panels || {})[panel])
-      this.applyTo(this.wins[panel], c, cfg.alwaysOnTop !== false)
+    if (want && g) {
+      this.applyTo(g.win, this.groupCfg(g), cfg.alwaysOnTop !== false)
       this.push()
     }
   }
 
-  /** 上次开着的浮窗都带回来（启动时调） */
+  /** 上次开着的浮窗都带回来（启动时调）。合并过的按记住的分组还原 */
   async restore() {
-    const cfg = this.o.getConfig() || {}
-    const panels = cfg.panels || {}
-    for (const p of FLOAT_PANELS) {
-      if (panels[p]?.opened === true) {
-        try {
-          await this.open(p)
-        } catch (e) {
-          this.say(`恢复${this.label(p)}失败：${e?.message || e}`)
-        }
+    const cfg = this.cfg()
+    const opened = FLOAT_PANELS.filter((p) => cfg.panels?.[p]?.opened === true)
+    const saved = Array.isArray(cfg.groups) ? cfg.groups : []
+    const used = new Set()
+    for (const entry of saved) {
+      const layout = entry && entry.layout
+      if (!isValidLayout(layout)) continue
+      const panels = leavesOf(layout)
+      if (panels.length < 2) continue
+      // 这一组里的面板得全都还开着、且没被别的组认领过
+      if (!panels.every((p) => opened.includes(p) && !used.has(p))) continue
+      panels.forEach((p) => used.add(p))
+      try {
+        await this.createGroup(layout, entry.bounds || null)
+      } catch (e) {
+        this.say(`恢复合并浮窗失败：${e?.message || e}`)
+      }
+    }
+    for (const p of opened) {
+      if (used.has(p)) continue
+      try {
+        await this.open(p)
+      } catch (e) {
+        this.say(`恢复${this.label(p)}失败：${e?.message || e}`)
       }
     }
   }
 
   /** 攒一下再落盘：拖动中每帧写一次配置，拖动会变成幻灯片 */
-  scheduleRemember(panel) {
-    if (this.rememberTimers[panel]) clearTimeout(this.rememberTimers[panel])
-    this.rememberTimers[panel] = setTimeout(() => {
-      this.rememberTimers[panel] = null
-      this.remember(panel)
+  scheduleRemember(g) {
+    if (this.rememberTimers[g.id]) clearTimeout(this.rememberTimers[g.id])
+    this.rememberTimers[g.id] = setTimeout(() => {
+      this.rememberTimers[g.id] = null
+      this.remember(g)
     }, 400)
   }
 
-  remember(panel) {
-    const w = this.wins[panel]
-    if (!w || w.isDestroyed()) return
-    let x = null
-    let y = null
-    let width = null
-    let height = null
-    let sf = null
+  boundsOf(g) {
+    const w = g.win
+    if (!w || w.isDestroyed()) return null
     try {
-      const p = w.getPosition()
-      const s = w.getSize()
-      x = p[0]
-      y = p[1]
-      width = s[0]
-      height = s[1]
-      // 记下这笔宽高是哪块屏幕的缩放下的 —— 跨缩放屏拖过之后，下次恢复要折算
+      const [x, y] = w.getPosition()
+      const [width, height] = w.getSize()
       const { screen } = require('electron')
       const d = screen.getDisplayMatching({ x, y, width, height })
       const n = Number(d && d.scaleFactor)
-      if (Number.isFinite(n) && n > 0) sf = n
+      return { x, y, width, height, sf: Number.isFinite(n) && n > 0 ? n : null }
     } catch {
-      return
+      return null
     }
+  }
+
+  remember(g) {
+    if (!this.groups.includes(g)) return
+    const b = this.boundsOf(g)
+    if (!b) return
     /**
-     * **位置/大小没变就别写**。
-     *
-     * 这笔写盘会走 store → config:changed → syncAll → applyTo，
-     * 而 applyTo 里有 setZoomFactor（整页重排）。窗口静止时也照写的话，
+     * **位置/大小没变就别写**。这笔写盘会走 store → config:changed → syncAll →
+     * applyTo，而 applyTo 里有 setZoomFactor（整页重排）。窗口静止时也照写的话，
      * 每次开窗/收起都会平白触发一次全页重排 —— 屏幕上就是「界面抽一下」。
-     * 窗口刚建出来、settleBounds 摆位置的那几轮尤其明显。
      */
-    const last = this.lastBounds[panel]
+    const last = this.lastBounds[g.id]
     const same =
       last &&
-      last.x === x &&
-      last.y === y &&
-      last.width === width &&
-      last.height === height &&
-      last.sf === sf
+      last.x === b.x &&
+      last.y === b.y &&
+      last.width === b.width &&
+      last.height === b.height &&
+      last.sf === b.sf
     if (same) return
-    this.lastBounds[panel] = { x, y, width, height, sf }
-    this.o.patchConfig({ panels: { [panel]: { bounds: { x, y, width, height, sf } } } })
+    this.lastBounds[g.id] = b
+    if (g.panels.length > 1) this.saveGroups()
+    else this.o.patchConfig({ panels: { [g.panels[0]]: { bounds: b } } })
+  }
+
+  /** 合并过的窗口记在 float.groups 里（单格窗口仍走面板自己的 bounds） */
+  saveGroups() {
+    const list = []
+    for (const g of this.groups) {
+      if (g.panels.length < 2) continue
+      const b = this.boundsOf(g)
+      if (!b) continue
+      list.push({ layout: g.layout, bounds: b })
+    }
+    this.o.patchConfig({ groups: list })
   }
 
   push() {
@@ -557,6 +752,333 @@ class FloatWindows {
       /* noop */
     }
   }
+
+  sendTo(g, channel, payload) {
+    try {
+      if (g.win.isDestroyed() || g.win.webContents.isDestroyed()) return
+      g.win.webContents.send(channel, payload)
+    } catch {
+      /* 这个窗口已经在关闭了，丢掉这一帧就行 */
+    }
+  }
+
+  /** 把布局树推给那扇窗的渲染层（合并 / 拆分 / 收起一格之后） */
+  pushLayout(g) {
+    this.sendTo(g, 'float:layout', { layout: g.layout, panels: g.panels })
+  }
+
+  /** 渲染层问「我这扇窗现在是什么布局」 */
+  layoutOf(sender) {
+    const g = this.groupOfSender(sender)
+    if (!g) return null
+    return { layout: g.layout, panels: g.panels }
+  }
+
+  /* ------------------------------ 拖动与合并 ------------------------------ */
+
+  cursor(at, screen) {
+    if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) return at
+    return screen.getCursorScreenPoint()
+  }
+
+  /**
+   * 开始拖动。渲染层在抓手上按下就调它，之后主进程自己按光标位置挪窗口。
+   *
+   * @param {object} sender 发起拖动的那扇窗的 webContents
+   * @param {string} panel  抓的是哪一格
+   * @param {{x:number,y:number}} [at] 光标位置（只有 e2e 会给 —— 真实光标没法伪造）
+   */
+  async dragStart(sender, panel, at) {
+    if (this.drag) this.dragEnd()
+    let g = this.groupOfSender(sender)
+    if (!g) return false
+    if (!g.panels.includes(panel)) panel = g.panels[0]
+    // 合并窗里抓的是**非宿主**的那一格：先把这一格拆成独立窗口，再拖它。
+    // 抓宿主（第一格）= 整扇窗一起动 —— 合并之后要挪位置，拖的是「这扇窗」而不是某一格；
+    // 只有「把某一格拖出去」才该拆（用户点名：拖首个窗的横杠得一起移动）。
+    if (g.panels.length > 1 && panel !== g.panels[0]) {
+      const detached = await this.detach(g, panel)
+      if (!detached) return false
+      g = detached
+    }
+    const { screen } = require('electron')
+    const cur = this.cursor(at, screen)
+    const [x, y] = g.win.getPosition()
+    this.drag = { group: g, dx: cur.x - x, dy: cur.y - y, target: null, at: at || null }
+    try {
+      // 拖着的时候必须压在最上面，不然会被目标窗口盖住
+      g.win.setAlwaysOnTop(true, 'screen-saver')
+    } catch {
+      /* noop */
+    }
+    this.sendDrag(true)
+    if (this.dragTimer) clearInterval(this.dragTimer)
+    this.dragTimer = setInterval(() => this.dragTick(), 16)
+    this.dragTick()
+    return true
+  }
+
+  dragTick() {
+    const d = this.drag
+    if (!d) return
+    const w = d.group.win
+    if (!w || w.isDestroyed()) {
+      this.dragEnd()
+      return
+    }
+    const { screen } = require('electron')
+    const c = this.cursor(d.at, screen)
+    try {
+      w.setPosition(Math.round(c.x - d.dx), Math.round(c.y - d.dy))
+    } catch {
+      /* noop */
+    }
+    const hit = this.hitTest(c, d.group)
+    if (hit) this.sendDock(hit.group, this.previewRect(hit))
+    else this.sendDock(null)
+    d.target = hit
+  }
+
+  /** 松手：落在落点里就合并，否则只是挪了个位置 */
+  dragEnd() {
+    const d = this.drag
+    if (!d) return
+    if (this.dragTimer) {
+      clearInterval(this.dragTimer)
+      this.dragTimer = null
+    }
+    this.drag = null
+    this.sendDock(null)
+    this.sendDrag(false)
+    const g = d.group
+    if (!g || g.win.isDestroyed() || !this.groups.includes(g)) return
+    const target = d.target
+    if (target && this.groups.includes(target.group) && target.group !== g) {
+      this.dock(target.group, g, target)
+      return
+    }
+    this.applyTo(g.win, this.groupCfg(g), this.cfg().alwaysOnTop !== false)
+    this.remember(g)
+  }
+
+  sendDrag(active) {
+    for (const g of this.groups) this.sendTo(g, 'float:drag', { active })
+  }
+
+  /** 落点预览只发给目标窗口；换了目标就把上一扇的预览撤掉 */
+  sendDock(group, payload) {
+    const key = group ? `${group.id}:${payload ? JSON.stringify(payload) : ''}` : ''
+    if (key === this.lastDockKey) return
+    this.lastDockKey = key
+    const prev = this.dockTarget
+    if (prev && prev !== group) {
+      this.sendTo(prev, 'float:dock', null)
+      this.dockTarget = null
+    }
+    if (!group) return
+    this.dockTarget = group
+    this.sendTo(group, 'float:dock', payload || null)
+  }
+
+  /** 光标底下是哪扇窗的哪个落点 */
+  hitTest(cursor, exclude) {
+    for (const g of this.groups) {
+      if (g === exclude || g.win.isDestroyed()) continue
+      const b = g.win.getBounds()
+      if (cursor.x < b.x || cursor.x > b.x + b.width) continue
+      if (cursor.y < b.y || cursor.y > b.y + b.height) continue
+      const zone = this.zoneOf(g, cursor, b)
+      // 落在这一格的正中间 = 只是路过，不合并（否则挪个窗口就误合并了）
+      return zone ? { group: g, ...zone } : null
+    }
+    return null
+  }
+
+  zoneOf(g, cursor, b) {
+    const lx = cursor.x - b.x
+    const ly = cursor.y - b.y
+    const rects = leafRects(g.layout, { x: 0, y: 0, w: b.width, h: b.height })
+    const names = Object.keys(rects)
+    if (names.length > 1) {
+      // 多格窗口的底部 / 顶部正中间是「整窗」那一档：拖到这儿会多出一整行 / 一整列
+      const midX = Math.abs(lx / b.width - 0.5) <= MID
+      if (midX && ly >= b.height * 0.78) return { kind: 'root', edge: 'bottom', label: '并到整窗下方' }
+      if (midX && ly <= b.height * 0.22) return { kind: 'root', edge: 'top', label: '并到整窗上方' }
+    }
+    const panel = names.find((p) => {
+      const r = rects[p]
+      return lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h
+    })
+    if (!panel) return null
+    const r = rects[panel]
+    const rx = (lx - r.x) / r.w
+    const ry = (ly - r.y) / r.h
+    const name = this.label(panel)
+    if (ry >= 1 - EDGE) return { kind: 'leaf', panel, edge: 'bottom', label: `并到「${name}」下方` }
+    if (ry <= EDGE) return { kind: 'leaf', panel, edge: 'top', label: `并到「${name}」上方` }
+    if (rx <= EDGE) return { kind: 'leaf', panel, edge: 'left', label: `并到「${name}」左侧` }
+    if (rx >= 1 - EDGE) return { kind: 'leaf', panel, edge: 'right', label: `并到「${name}」右侧` }
+    return null
+  }
+
+  /**
+   * 落点预览画在哪：那一格（或整窗）的一半。
+   *
+   * 顺手带上整扇窗的宽高（bw / bh）：渲染层是按**百分比**摆这块预览的。
+   * 「字体大小」是窗口自身的 zoom（setZoomFactor），页面的 CSS 像素和窗口的
+   * DIP 不是 1:1 —— 直接把 x/y 当像素用，缩放一改预览就偏到别处去了。
+   */
+  previewRect(hit) {
+    const b = hit.group.win.getBounds()
+    const size = { bw: b.width, bh: b.height }
+    if (hit.kind === 'root') {
+      const h = Math.round(b.height / 2)
+      return hit.edge === 'bottom'
+        ? { x: 0, y: b.height - h, w: b.width, h, label: hit.label, ...size }
+        : { x: 0, y: 0, w: b.width, h, label: hit.label, ...size }
+    }
+    const rects = leafRects(hit.group.layout, { x: 0, y: 0, w: b.width, h: b.height })
+    const r = rects[hit.panel]
+    if (!r) return null
+    const hw = Math.round(r.w / 2)
+    const hh = Math.round(r.h / 2)
+    if (hit.edge === 'bottom') return { x: r.x, y: r.y + r.h - hh, w: r.w, h: hh, label: hit.label, ...size }
+    if (hit.edge === 'top') return { x: r.x, y: r.y, w: r.w, h: hh, label: hit.label, ...size }
+    if (hit.edge === 'left') return { x: r.x, y: r.y, w: hw, h: r.h, label: hit.label, ...size }
+    return { x: r.x + r.w - hw, y: r.y, w: hw, h: r.h, label: hit.label, ...size }
+  }
+
+  /** 把被拖的那扇窗并进目标窗口 */
+  dock(target, src, zone) {
+    const tb = target.win.getBounds()
+    let layout
+    let width = tb.width
+    let height = tb.height
+    if (zone.kind === 'root') {
+      // 整窗下面 / 上面多出一整行：宿主占一半，新来的占一半
+      layout =
+        zone.edge === 'bottom'
+          ? split('v', 0.5, target.layout, src.layout)
+          : split('v', 0.5, src.layout, target.layout)
+      height = Math.max(tb.height, MIN_PANE_H * 2)
+    } else {
+      const node = leaf(zone.panel)
+      let next
+      if (zone.edge === 'bottom' || zone.edge === 'top') {
+        // 上下合并：宽度不变（与宿主等宽），高度各分一半
+        next = zone.edge === 'bottom' ? split('v', 0.5, node, src.layout) : split('v', 0.5, src.layout, node)
+        height = Math.max(tb.height, MIN_PANE_H * 2)
+      } else {
+        // 左右合并：高度不变，宽度各分一半
+        next = zone.edge === 'right' ? split('h', 0.5, node, src.layout) : split('h', 0.5, src.layout, node)
+        width = Math.max(tb.width, MIN_PANE_W * 2)
+      }
+      layout = replaceLeaf(target.layout, zone.panel, () => next)
+    }
+
+    /**
+     * 合并**不拉长**宿主窗口（用户点名：自动拉长之后太大）—— 新来的那一格分走宿主
+     * 一半的地方，跟 Blender 的功能区一样挤在一起。只有宿主小到放不下两格（每格至少
+     * 一扇最小窗口那么大）才长一点点，并且照样夹进工作区。
+     *
+     * 也因此**没有尺寸补间**：每 16ms 改一次窗口大小，底部的 UI 会跟着一帧一帧地抖
+     * （用户实测），要挪就一次挪到位。
+     */
+    const rect = width === tb.width && height === tb.height ? null : this.fit(tb.x, tb.y, width, height)
+
+    // 透明度 / 字号继承宿主：被并进来的那些格改成宿主主面板的值
+    const host = this.panelCfg(target.panels[0])
+    const patch = { panels: {} }
+    for (const p of src.panels) patch.panels[p] = { opacity: host.opacity, scale: host.scale }
+    this.o.patchConfig(patch)
+
+    const srcName = this.titleOf(src)
+    this.destroyGroup(src)
+
+    target.layout = layout
+    target.panels = leavesOf(layout)
+    this.applyTo(target.win, this.panelCfg(target.panels[0]), this.cfg().alwaysOnTop !== false)
+    try {
+      target.win.setTitle(this.titleOf(target))
+    } catch {
+      /* noop */
+    }
+    if (rect) {
+      try {
+        target.win.setBounds(rect)
+      } catch {
+        /* noop */
+      }
+    }
+    this.pushLayout(target)
+    this.saveGroups()
+    this.push()
+    this.say(`合并：${srcName} → ${this.titleOf(target)}（${zone.label}）`)
+  }
+
+  /** 把合并窗里的一格拆成独立窗口（位置大小就按它原来那一格来，不会跳） */
+  async detach(g, panel) {
+    const b = g.win.getBounds()
+    const rects = leafRects(g.layout, { x: 0, y: 0, w: b.width, h: b.height })
+    const r = rects[panel]
+    const next = removeLeaf(g.layout, panel)
+    if (!next) return null
+    g.layout = next
+    g.panels = leavesOf(next)
+    try {
+      g.win.setTitle(this.titleOf(g))
+    } catch {
+      /* noop */
+    }
+    this.pushLayout(g)
+    this.saveGroups()
+    const rect = r
+      ? { x: b.x + r.x, y: b.y + r.y, width: Math.max(220, r.w), height: Math.max(180, r.h) }
+      : null
+    try {
+      const ng = await this.createGroup(leaf(panel), rect)
+      this.say(`从${this.titleOf(g)}里拆出${this.label(panel)}`)
+      return ng
+    } catch (e) {
+      this.say(`拆分失败：${e?.message || e}`)
+      return null
+    }
+  }
+
+  /** 合并后的尺寸不能有一半落在屏幕外：夹进目标窗口所在屏幕的工作区 */
+  fit(x, y, width, height) {
+    const { screen } = require('electron')
+    let area = null
+    try {
+      area = screen.getDisplayMatching({ x, y, width, height }).workArea
+    } catch {
+      area = null
+    }
+    if (!area) return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) }
+    const w = Math.min(width, area.width)
+    const h = Math.min(height, area.height)
+    return {
+      x: Math.round(Math.min(Math.max(x, area.x), area.x + area.width - w)),
+      y: Math.round(Math.min(Math.max(y, area.y), area.y + area.height - h)),
+      width: Math.round(w),
+      height: Math.round(h),
+    }
+  }
+
 }
 
-module.exports = { FloatWindows, FLOAT_PANELS, PANEL_DEFAULT_SIZE, clampPanel, isOnScreen, PANEL_BG }
+module.exports = {
+  FloatWindows,
+  FLOAT_PANELS,
+  PANEL_DEFAULT_SIZE,
+  PANEL_BG,
+  clampPanel,
+  isOnScreen,
+  leaf,
+  split,
+  leavesOf,
+  leafRects,
+  replaceLeaf,
+  removeLeaf,
+  isValidLayout,
+}

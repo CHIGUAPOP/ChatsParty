@@ -24,24 +24,47 @@ const MANUAL_TYPES = new Set(['manual', 'test', 'voice-test'])
 const DEFAULT_NAME_RE = /^(?:bili|bilibili|哔哩哔哩|哔哩|用户|b站)[\s_\-.]*\d{4,}$/i
 const DIGITS_ONLY_RE = /^\d{6,}$/
 
+/**
+ * 名字里夹着的一长串数字：4 位以上连续数字。
+ *
+ * 「小明2333」「阿伟20240101」这种自己起的名字，那串数字念出来谁也记不住 ——
+ * 只把那一串换掉，名字其余部分照念。
+ */
+const DIGIT_RUN_RE = /\d{4,}/g
+
 /** 没配自定义念法时用这个 */
 const DEFAULT_NAME_TEXT = '一个b站用户'
+
+/** 数字串没配自定义念法时用这个 */
+const DEFAULT_DIGIT_RUN_TEXT = '一串数字'
 
 /**
  * 播报里怎么称呼这个人。
  *
+ * 两条规则各管各的：
+ *  1. 默认昵称（`bili_xxx` / 纯数字）整名换成 defaultUserName —— 开关 renameDefaultUser
+ *  2. 其余名字里夹着的 4 位以上连续数字，那一串换成 digitRunText —— 开关 renameDigitRun
+ *
+ * 默认昵称优先：那种名字整名都该换掉，不再走第二条 —— 否则关掉第一条时
+ * `bili_12345` 会变成 `bili_一串数字`，和「关掉就念原名」对不上。
+ *
  * @param {string} raw 弹幕事件里的用户名
- * @param {{renameDefaultUser?:boolean, defaultUserName?:string}} [tts] 最新的 tts 配置
+ * @param {{renameDefaultUser?:boolean, defaultUserName?:string, renameDigitRun?:boolean, digitRunText?:string}} [tts] 最新的 tts 配置
  * @returns {string} 可以直接念的名字（没改动的原样返回）
  */
 function speakableName(raw, tts) {
   const t = tts || {}
   const name = String(raw == null ? '' : raw).trim()
   if (!name) return ''
-  if (t.renameDefaultUser === false) return name
-  if (!DEFAULT_NAME_RE.test(name) && !DIGITS_ONLY_RE.test(name)) return name
-  const alias = String(t.defaultUserName == null ? '' : t.defaultUserName).trim()
-  return alias || DEFAULT_NAME_TEXT
+  if (DEFAULT_NAME_RE.test(name) || DIGITS_ONLY_RE.test(name)) {
+    if (t.renameDefaultUser === false) return name
+    const alias = String(t.defaultUserName == null ? '' : t.defaultUserName).trim()
+    return alias || DEFAULT_NAME_TEXT
+  }
+  if (t.renameDigitRun === false) return name
+  const alias = String(t.digitRunText == null ? '' : t.digitRunText).trim()
+  // 用函数形式替换：称呼里万一带 $ 字符（$1、$&）不会被当成替换模式
+  return name.replace(DIGIT_RUN_RE, () => alias || DEFAULT_DIGIT_RUN_TEXT)
 }
 
 /**
@@ -72,4 +95,6 @@ module.exports = {
   MANUAL_TYPES,
   DEFAULT_NAME_RE,
   DEFAULT_NAME_TEXT,
+  DIGIT_RUN_RE,
+  DEFAULT_DIGIT_RUN_TEXT,
 }

@@ -168,6 +168,11 @@ export default function VoicePage({ config, patch, notify }: Props) {
     await set('defaultUserName', v.trim() || '一个b站用户')
   })
 
+  /** 名字里那一长串数字改念的称呼（同样停手 600ms 再落盘） */
+  const digitRunDraft = useLiveSave(t.digitRunText || '', async (v) => {
+    await set('digitRunText', v.trim() || '一串数字')
+  })
+
   /* ------------------------------ 合成缓存 ------------------------------ */
   const cache = t.cache || { enabled: true, ttlMs: 7 * DAY, maxMB: 200 }
   const [ttlUnit, setTtlUnit] = React.useState(() => splitDuration(Number(t.cache?.ttlMs) || 0).unit)
@@ -337,6 +342,25 @@ export default function VoicePage({ config, patch, notify }: Props) {
                 value={defaultNameDraft.value}
                 onChange={defaultNameDraft.onChange}
                 onBlur={defaultNameDraft.onBlur}
+              />
+            </div>
+          </Row>
+        )}
+        <Row
+          label="名字里的长数字不念"
+          hint="名字里夹着 4 位以上连续数字时，那一串改念下面的称呼"
+          help="比如「小明20240101」会念成「小明一串数字」，只有那一串被换掉。默认昵称（bili_xxx）仍归上面那条管。"
+        >
+          <Switch value={t.renameDigitRun !== false} onChange={(v) => set('renameDigitRun', v)} />
+        </Row>
+        {t.renameDigitRun !== false && (
+          <Row label="数字念作" hint="只换那一串数字，名字其余部分照念">
+            <div style={{ width: 200 }}>
+              <TextField
+                label="数字念作"
+                value={digitRunDraft.value}
+                onChange={digitRunDraft.onChange}
+                onBlur={digitRunDraft.onBlur}
               />
             </div>
           </Row>

@@ -4,7 +4,7 @@ import { MusicPlayerProvider } from './lib/music-engine'
 import { applyThemeConfig } from './lib/theme'
 import { setResolvedFace } from './lib/faces'
 import { useEmoticonBookSync } from './lib/emoticons'
-import { Icon, Snackbar } from './components/ui'
+import { Avatar, Icon, Snackbar } from './components/ui'
 import NavRail from './components/NavRail'
 import type { NavGroup } from './components/NavRail'
 import Onboarding from './components/Onboarding'
@@ -339,12 +339,12 @@ export default function App() {
         logoSrc={appIcon}
         foot={
           loginInfo.isLogin && loginInfo.face ? (
-            <img
-              src={loginInfo.face}
-              alt=""
-              title={loginInfo.uname || '已登录'}
-              style={{ width: 36, height: 36, borderRadius: '50%' }}
-            />
+            /* 用 Avatar 而不是裸 <img>：B站图床有防盗链，界面直接拿远程地址会 403 裂图。
+               Avatar 走主进程带 Referer 抓回来的 data: 地址（见 electron/faces.cjs），
+               还没到之前显示名字首字母，不会裂。 */
+            <span title={loginInfo.uname || '已登录'} style={{ display: 'inline-flex' }}>
+              <Avatar src={loginInfo.face} name={loginInfo.uname} size={36} />
+            </span>
           ) : null
         }
       />

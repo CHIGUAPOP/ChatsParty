@@ -64,6 +64,9 @@ export interface AppConfig {
     /** B站默认昵称（bili_3706983133743519 这类）不念数字，改念 defaultUserName */
     renameDefaultUser: boolean
     defaultUserName: string
+    /** 名字里夹着 4 位以上连续数字时，那一串改念 digitRunText（只换那一串） */
+    renameDigitRun?: boolean
+    digitRunText?: string
     readGift: boolean
     readGuard: boolean
     readSuperchat: boolean
@@ -174,6 +177,8 @@ export interface AppConfig {
     panels: Partial<
       Record<FloatPanel, { opened?: boolean; opacity?: number; scale?: number; bounds?: FloatBounds; showFaces?: boolean }>
     >
+    /** 合并过的窗口：布局树 + 位置大小。启动时照着还原 */
+    groups?: { layout: FloatLayoutNode; bounds: FloatBounds }[]
   }
   /** 一键准备开播：按顺序拉起本机的直播软件 */
   launchpad?: {
@@ -277,7 +282,7 @@ export interface AppConfig {
     quality?: number
   }
   window: { width: number; height: number }
-  /** 关掉主界面时缩到系统托盘，后台继续收弹幕；真退出走托盘图标的右键菜单 */
+  /** 关掉主界面时收进系统托盘（任务栏不留按钮），后台继续收弹幕；真退出走托盘图标的右键菜单 */
   general?: {
     closeToTray?: boolean
     /** 新手引导看过了没有。只有明确 false 才弹 —— 老配置里没这个键 = 不打扰 */
@@ -493,6 +498,31 @@ export interface FloatBounds {
 export interface FloatState {
   panels: Record<FloatPanel, { opened: boolean; opacity: number; scale: number; muted?: boolean }>
   alwaysOnTop: boolean
+}
+
+/**
+ * 一扇浮窗的布局树：叶子是面板，分叉是上下（v）/ 左右（h）两半，r 是前一半占的比例。
+ * 渲染层按这棵树摆格子，主进程按同一棵树算拖动落点。
+ */
+export type FloatLayoutNode =
+  | { t: 'leaf'; p: FloatPanel }
+  | { t: 'split'; dir: 'h' | 'v'; r: number; a: FloatLayoutNode; b: FloatLayoutNode }
+
+export interface FloatLayoutInfo {
+  layout: FloatLayoutNode
+  panels: FloatPanel[]
+}
+
+/** 拖动时目标窗口里亮的落点预览（窗口内坐标，按 bw/bh 折成百分比摆） */
+export interface FloatDockPreview {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** 整扇窗的宽高 —— 窗口自身有 zoom，坐标不能直接当 CSS 像素用 */
+  bw: number
+  bh: number
+  label: string
 }
 
 export interface VoiceSearchHit {
@@ -798,6 +828,17 @@ interface Bridge {
     ) => Promise<{ ok: boolean }>
     /** 开关、拖拽、关窗都会推一帧，界面据此把圆点/占位摆到正确的位置 */
     onState: (cb: (s: FloatState) => void) => () => void
+    /** 这扇浮窗现在是什么布局（合并过的话有好几格） */
+    layout: () => Promise<FloatLayoutInfo | null>
+    onLayout: (cb: (l: FloatLayoutInfo) => void) => () => void
+    /** 按住抓手开始拖动 / 松手。主进程按光标位置挪窗口 */
+    /** at 只有端到端测试会传（真实光标的位置没法伪造），主进程只在 CP_E2E 下认它 */
+    dragStart: (panel: FloatPanel, at?: { x: number; y: number }) => Promise<{ ok: boolean }>
+    dragEnd: () => Promise<{ ok: boolean }>
+    /** 拖动时目标窗口收到的落点预览；null = 撤掉 */
+    onDock: (cb: (d: FloatDockPreview | null) => void) => () => void
+    /** 有没有别的窗口正在被拖（好让这扇窗也接住松手） */
+    onDrag: (cb: (s: { active: boolean }) => void) => () => void
   }
   app: {
     exportLog: () => Promise<{ ok: boolean; path?: string }>

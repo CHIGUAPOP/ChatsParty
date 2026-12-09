@@ -1,11 +1,12 @@
 'use strict'
 /**
- * 「点× = 缩到任务栏，后台继续收弹幕」的端到端验证。
+ * 「点× = 收进右下角托盘，后台继续收弹幕」的端到端验证。
  *
  * 为什么单开一个脚本：任务栏与托盘都是**系统级**的，截图截不到、也没法比对图标长什么样，
- * 静态断言只能证明代码写了这段，证明不了「点了×窗口还在不在、任务栏按钮还在不在」——
- * 而这正是这个功能唯一重要的事（真把应用关了 = 弹幕断了，比没有这功能还糟）。
- * 所以这里在真主进程里真点一次 ×，量窗口的存活、最小化状态和退出路径。
+ * 静态断言只能证明代码写了这段，证明不了「点了×窗口还在不在、任务栏按钮还在不在、
+ * 托盘图标建没建 / 撤没撤」—— 而这正是这个功能唯一重要的事
+ *（真把应用关了 = 弹幕断了，比没有这功能还糟；把界面藏得找不回来也一样糟）。
+ * 所以这里在真主进程里真点一次 ×，量窗口的存活、可见性和托盘图标的生命周期。
  *
  * 用法：npm run e2e:tray。用临时 userData，绝对不会碰真实配置。
  */
@@ -74,9 +75,10 @@ async function main() {
   if (!hook) throw new Error('CP_E2E 测试钩子没挂上，检查 main.cjs 的 CP_E2E 分支')
   const T = hook.tray
 
-  console.log('[1] 默认：点×是缩起来，不是退出')
-  ok('默认开着「缩到任务栏」', hook.store.get().general?.closeToTray === true, hook.store.get().general)
+  console.log('[1] 默认：点×是收进托盘，不是退出')
+  ok('默认开着「收进托盘」', hook.store.get().general?.closeToTray === true, hook.store.get().general)
   ok('托盘图标文件找得到（打包后也要在）', Boolean(T.iconPath()) && fs.existsSync(T.iconPath()), T.iconPath())
+  ok('窗口开着的时候托盘图标不该有', T.icon() === false)
 
   const win = await waitFor(() => {
     const w = T.mainWindow()
@@ -86,34 +88,26 @@ async function main() {
 
   console.log('[2] 点一次 ×')
   win.close()
-  const shrunk = await waitFor(() => {
+  const hidden = await waitFor(() => {
     const w = T.mainWindow()
-    return w && !w.isDestroyed() && w.isMinimized() ? { alive: true } : null
+    return w && !w.isDestroyed() && !w.isVisible() ? { alive: true } : null
   }, 6000)
-  ok('窗口还在（进程没退出，弹幕还在收）', Boolean(shrunk), shrunk ? null : '窗口没了 = 真的退出了')
-  ok('缩到任务栏了（任务栏按钮和缩略图还在）', Boolean(T.mainWindow() && T.mainWindow().isMinimized()))
+  ok('窗口还在（进程没退出，弹幕还在收）', Boolean(hidden), hidden ? null : '窗口没了 = 真的退出了')
+  ok('窗口藏起来了（任务栏里不留最小化按钮）', Boolean(T.mainWindow() && !T.mainWindow().isVisible()))
   ok('托盘图标建起来了', T.icon() === true)
   ok('没走退出路径', T.quitting() === false)
 
-  console.log('[3] 点任务栏图标（= 还原窗口）')
-  T.mainWindow().restore()
-  const back = await waitFor(() => {
-    const w = T.mainWindow()
-    return w && !w.isDestroyed() && !w.isMinimized() && w.isVisible() ? { ok: true } : null
-  }, 6000)
-  ok('点任务栏图标界面回来了', Boolean(back))
-  ok('还是原来那个窗口（没重开一个）', T.mainWindow() === win)
-
-  console.log('[4] 从托盘把界面找回来')
+  console.log('[3] 从托盘把界面找回来')
   T.show()
-  const back2 = await waitFor(() => {
+  const back = await waitFor(() => {
     const w = T.mainWindow()
     return w && !w.isDestroyed() && w.isVisible() ? { ok: true } : null
   }, 6000)
-  ok('点托盘图标界面回来了', Boolean(back2))
+  ok('点托盘图标界面回来了', Boolean(back))
   ok('还是原来那个窗口（没重开一个）', T.mainWindow() === win)
+  ok('窗口回来之后托盘图标撤掉了（只在关掉窗口时出现）', T.icon() === false)
 
-  console.log('[5] 关掉这项 = 点×就是真退出')
+  console.log('[4] 关掉这项 = 点×就是真退出')
   hook.store.patch({ general: { closeToTray: false } })
   ok('配置改过去了', hook.store.get().general?.closeToTray === false)
   const w2 = T.mainWindow()
@@ -125,8 +119,10 @@ async function main() {
   })
   ok('关掉开关后点×真的关掉了窗口', closedBySetting)
 
-  console.log('[6] 已经在任务栏里再关一次 = 真退出（任务栏右键「关闭窗口」走的就是这条）')
-  // 上一步把窗口关掉了，进程被 before-quit 拦着还在。重新开一个窗口来验第二条路径。
+  console.log('[5] 开着这项时，先缩到任务栏再关一次 = 同样收进托盘（不会真退出）')
+  hook.store.patch({ general: { closeToTray: true } })
+  ok('配置改回来了', hook.store.get().general?.closeToTray === true)
+  // 上一步把窗口关掉了，进程被 before-quit 拦着还在。重新开一个窗口来验这条路径。
   app.emit('activate')
   const win3 = await waitFor(() => {
     const w = T.mainWindow()
@@ -143,7 +139,16 @@ async function main() {
       setTimeout(() => done(false), 4000)
       win3.close()
     })
-    ok('任务栏里再关一次 = 窗口真的关掉了（这次是真的退出）', closedFromTaskbar)
+    ok('任务栏里再关一次 = 窗口没关，收进了托盘', closedFromTaskbar === false)
+    ok('窗口还在（只是藏起来了）', Boolean(T.mainWindow() && !T.mainWindow().isDestroyed() && !T.mainWindow().isVisible()))
+    ok('托盘图标在', T.icon() === true)
+    T.show()
+    const back3 = await waitFor(() => {
+      const w = T.mainWindow()
+      return w && !w.isDestroyed() && w.isVisible() ? { ok: true } : null
+    }, 6000)
+    ok('还能从托盘找回来', Boolean(back3))
+    ok('找回来之后托盘图标又撤了', T.icon() === false)
   }
 }
 

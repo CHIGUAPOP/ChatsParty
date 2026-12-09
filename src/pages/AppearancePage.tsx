@@ -116,17 +116,17 @@ export default function AppearancePage({ config, patch, notify }: Props) {
       <SettingsGroup
         icon="desktop"
         title="窗口"
-        desc="弹幕姬要一直挂着收弹幕、念弹幕、放点歌 —— 点×只是把窗口缩到任务栏，程序继续在后台跑。任务栏上的图标一直都在，鼠标移上去还有窗口缩略图，点一下就回来；要彻底退出，右键任务栏图标选「关闭窗口」。"
+        desc="弹幕姬要一直挂着收弹幕、念弹幕、放点歌 —— 点×只是把窗口收进右下角托盘，程序继续在后台跑。任务栏里不会留一个最小化的按钮，窗口回来托盘图标也就没了；要彻底退出，右键托盘图标选「退出」。"
         wide
       >
-        <Row label="点×缩到任务栏，后台继续运行" hint="关掉的话，点×就是真的退出">
+        <Row label="点×收进托盘，后台继续运行" hint="关掉的话，点×就是真的退出">
           <Switch
             value={config.general?.closeToTray !== false}
             onChange={(v) => patch({ general: { closeToTray: v } })}
           />
         </Row>
         <div className="row__hint" style={{ marginTop: 10 }}>
-          当前：{config.general?.closeToTray !== false ? '点×缩到任务栏' : '点×直接退出'}
+          当前：{config.general?.closeToTray !== false ? '点×收进托盘' : '点×直接退出'}
         </div>
       </SettingsGroup>
     </div>

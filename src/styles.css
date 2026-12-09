@@ -3458,17 +3458,118 @@ body {
   font-weight: 500;
 }
 
-/* 拖拽区：贴着窗口顶边的**隐形**横条 —— 各面板的卡片头部（「当前观众」那行）
-   就是它的标题栏，抓头部任意空位都能拖。没有独立顶条（用户点名去掉：
-   一条没字的标题栏悬在内容上面很奇怪）。 */
-.float-dragstrip {
+/* 每一格：一个面板在窗口里占的那一块。抓手和设置弹层都钉在它里面。
+   这里**不能**加 overflow: hidden —— 合并之后一格可能只有半扇窗那么宽，
+   设置弹层（240px）得能溢出去；内容自己的裁切交给 .float-body。 */
+.float-pane {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 抓手：每一格顶上一条，按住它才能拖。
+   ⚠️ **不许**改回 -webkit-app-region: drag —— 那等于把窗口当标题栏交给系统拖，
+   Windows 11 拖到屏幕顶上会弹分屏布局、松手还会变全屏（用户实测）。
+   拖动是手动的：渲染层按下 → 主进程按光标位置挪窗口（见 electron/float.cjs）。
+   中间那颗小横条一直看得见 —— 用户说「浮窗哪里能拖动不是很明确」。 */
+.float-pane__grip {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 36px;
+  height: 20px;
   z-index: 26;
-  -webkit-app-region: drag;
+  cursor: grab;
+  touch-action: none;
+}
+.float-pane__grip::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 999px;
+  background: var(--md-sys-color-outline-variant);
+  transition:
+    background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    width var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    margin-left var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+}
+.float-pane__grip:hover::before,
+.float-shell.is-dragging .float-pane__grip::before {
+  width: 48px;
+  margin-left: -24px;
+  background: var(--md-sys-color-primary);
+}
+
+/* 拖着的时候整扇窗都是「抓着」的手型，且不许选中文字（松手在按钮上也不算点击） */
+.float-shell.is-dragging {
+  user-select: none;
+}
+.float-shell.is-dragging,
+.float-shell.is-dragging * {
+  cursor: grabbing !important;
+}
+
+/* 分叉：v = 上下两半（高度相加、宽度不变），h = 左右两半（宽度相加、高度不变）。
+   比例 r 由渲染层写在 .float-split__cell 的 flex 上，中间留一条 4px 的缝。 */
+.float-split {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.float-split--v {
+  flex-direction: column;
+}
+.float-split--h {
+  flex-direction: row;
+}
+.float-split__cell {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.float-split__gap {
+  flex: 0 0 4px;
+  background: color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
+}
+
+/* 落点预览：拖着别的浮窗经过这扇窗时亮起来，松手就按这个位置合并。
+   几何是百分比（窗口自身有 zoom，DIP 不能当 CSS 像素用），
+   换落点时靠 left/top/width/height 的过渡滑过去 —— 这就是「预见性」。 */
+.float-dock {
+  position: absolute;
+  z-index: 40;
+  box-sizing: border-box;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 2px solid var(--md-sys-color-primary);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 25%);
+  transition:
+    left 140ms var(--md-sys-motion-easing-standard),
+    top 140ms var(--md-sys-motion-easing-standard),
+    width 140ms var(--md-sys-motion-easing-standard),
+    height 140ms var(--md-sys-motion-easing-standard),
+    opacity 120ms linear;
+}
+.float-dock__label {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
 }
 
 /* 通过 actions 塞进卡片头部的设置/× 要盖过拖拽条，不然点不到 */
@@ -3493,7 +3594,6 @@ body {
 }
 
 .float-tbtn {
-  -webkit-app-region: no-drag;
   flex: 0 0 auto;
   width: 28px;
   height: 28px;
@@ -3570,6 +3670,8 @@ body {
 .float-body {
   flex: 1;
   min-height: 0;
+  /* 内容不许溢到隔壁那一格。设置弹层是 .float-body 的兄弟节点，不受这条限制 */
+  overflow: hidden;
 }
 .float-body--danmaku {
   display: flex;

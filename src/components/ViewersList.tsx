@@ -111,13 +111,6 @@ export default function ViewersList({ actions }: { actions?: React.ReactNode }) 
           </div>
         )}
       </div>
-
-      <footer className="side-card__foot">
-        <div>在线的人和榜上的人并在一起，但仍不等于观看人数</div>
-        {/* 这句是给「我刚发了弹幕怎么没上榜」准备的。B站那边的榜本身就有延迟，
-            不写出来，用户只会认为功能坏了 */}
-        <div>刚互动的人要过一会儿才上榜</div>
-      </footer>
     </section>
   )
 }
