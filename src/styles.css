@@ -4543,14 +4543,17 @@ html[data-style='m2'] {
    以前用 columns（瀑布流）：卡片按列往下填，两列顶边参差，
    视线得在左右之间来回跳 —— 「左右看费劲、还不对齐」就是这么来的。
    现在改成 grid：一行两张，同一行的顶边严格对齐，横着扫一眼就知道
-   左右两张是一组。列数随可用宽度自己定；窄到放不下两张就退回一列
+   左右两张是一组，而且两张等高（align-items: stretch），底边也齐。
+   列数随可用宽度自己定；窄到放不下两张就退回一列
    （min() 是防着容器比 400px 还窄时把格子撑出边框）。 */
 
 .page-cols {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
   gap: var(--cp-gap);
-  align-items: start;
+  /* 同一行两张卡等高：顶边齐，底边也齐。矮的那张把空白留在自己身体里，
+     而不是让旁边空出一大块 —— 底边参差和顶边参差一样费眼睛。 */
+  align-items: stretch;
 }
 
 .page-cols > * {
@@ -4682,7 +4685,7 @@ html[data-style='m2'] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
   gap: var(--cp-gap);
-  align-items: start;
+  align-items: stretch;
   margin-top: var(--cp-gap);
 }
 
