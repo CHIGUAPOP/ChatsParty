@@ -16,9 +16,10 @@
  * 不是 OBS 叠加层 —— 所以样式跟弹幕功能区一模一样（同一套 M3 设计令牌）。
  *
  * ⚠️ 窗口一律**不透明**（PANEL_BG 底板）。为什么不用纯透明：透明窗要 Chromium 走
- * GPU 合成路径，而本程序为了兼容无 GPU / 受限环境，启动时就 `disableHardwareAcceleration()`
- * + `disable-gpu-compositing`（见 main.cjs 顶部）。两者一撞，透明窗在屏幕上
- * **一像素都画不出来** —— 实测采样到的是桌面色。
+ * GPU 合成路径，而本程序为了兼容无 GPU / 受限环境，默认（GPU 加速渲染关着时）启动就
+ * `disableHardwareAcceleration()` + `disable-gpu-compositing`（见 main.cjs 顶部）。
+ * 两者一撞，透明窗在屏幕上 **一像素都画不出来** —— 实测采样到的是桌面色。
+ * 开关打开后也照样不透明：两条渲染路径下都得能画出来。
  */
 
 /** 数值夹在合理区间里：太透会变成一片看不见的膜，太大太小都没法用 */

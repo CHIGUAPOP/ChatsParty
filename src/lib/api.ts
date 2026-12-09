@@ -285,6 +285,8 @@ export interface AppConfig {
   /** 关掉主界面时收进系统托盘（任务栏不留按钮），后台继续收弹幕；真退出走托盘图标的右键菜单 */
   general?: {
     closeToTray?: boolean
+    /** 「GPU 加速渲染」（默认关，重启生效）。关着 = 强制软件渲染 */
+    gpu?: boolean
     /** 新手引导看过了没有。只有明确 false 才弹 —— 老配置里没这个键 = 不打扰 */
     onboardingSeen?: boolean
     /** 启动时查一次 GitHub Release */
@@ -982,6 +984,8 @@ export interface Diagnostics {
   saveError: string
   logPath: string
   backupPath?: string
+  /** 这一次启动实际用的是不是 GPU 渲染（开关改了要重启才生效） */
+  gpu?: boolean
   voiceCount?: number
   bindingCount?: number
 }

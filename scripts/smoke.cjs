@@ -1274,6 +1274,9 @@ async function testVoices() {
 
   console.log('\n[40] 关掉主界面 = 缩到托盘（后台继续收弹幕）')
   testTray()
+
+  console.log('\n[41] GPU 加速渲染开关（默认关，重启生效）')
+  testGpuSwitch()
 }
 
 /**
@@ -1321,6 +1324,53 @@ function testTray() {
   // 「点×之后窗口还在不在」静态断言证明不了，得真点一次
   const e2e = read('scripts/e2e-tray.cjs')
   ok('e2e 真的点了一次 ×', /win\.close\(\)/.test(e2e) && /isVisible\(\)/.test(e2e))
+}
+
+/**
+ * 「GPU 加速渲染」开关。
+ *
+ * 守三件事：默认必须是关（软件渲染是兜底那一侧，无显卡 / 远程桌面也要能画出来）；
+ * 开关只能在 app ready 之前生效，所以它读的是一份明文小文件，而不是 ready 之后
+ * 才解得开的加密配置；界面上必须写清楚「重启才生效」，不然用户点了没反应会以为坏了。
+ */
+function testGpuSwitch() {
+  const root = path.join(__dirname, '..')
+  const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
+  const main = read('electron/main.cjs')
+  const page = read('src/pages/AppearancePage.tsx')
+  const apiSrc = read('src/lib/api.ts')
+
+  ok('默认是关（软件渲染兜底）', readStoreDefaults().general?.gpu === false, readStoreDefaults().general)
+  ok(
+    '三个开关只在关着的时候才加（打开就是交给 Chromium 自己挑）',
+    /const GPU_ON = gpuPref\(\)\s*\nif \(!GPU_ON\) \{[\s\S]{0,400}?disableHardwareAcceleration\(\)[\s\S]{0,400}?'disable-gpu'[\s\S]{0,200}?'disable-gpu-compositing'[\s\S]{0,200}?'disable-gpu-sandbox'/.test(
+      main,
+    ),
+  )
+  ok(
+    '打开时一个开关都不加（模块层不许再有裸的）',
+    !/^app\.commandLine\.appendSwitch\('disable-gpu/m.test(main) && !/^app\.disableHardwareAcceleration\(\)$/m.test(main),
+  )
+  ok(
+    '开关读的是明文小文件（加密配置要 ready 之后才解得开）',
+    /GPU_FLAG_FILE = 'gpu\.json'/.test(main) && /function gpuPref\(\)[\s\S]{0,300}?GPU_FLAG_FILE/.test(main),
+  )
+  ok(
+    '读不到 / 写坏了按关处理',
+    /function gpuPref\(\)[\s\S]{0,600}?catch \{[\s\S]{0,160}?return false/.test(main),
+  )
+  ok(
+    '改配置、重置、启动时都把小文件同步一遍（配置是主，文件是影）',
+    /patch && patch\.general\) syncGpuPref\(/.test(main) &&
+      /store\.reset\(\)[\s\S]{0,120}?syncGpuPref\(/.test(main) &&
+      /store = new ConfigStore\(\)\s*\n[\s\S]{0,200}?syncGpuPref\(/.test(main),
+  )
+  ok('诊断里报出这一次启动实际用的是哪一档', /gpu: GPU_ON/.test(main))
+  ok('类型里有这个开关', /gpu\?: boolean/.test(apiSrc) && /general\?:/.test(apiSrc))
+  ok(
+    '界面上能开能关，写明要重启，并把「这一次启动实际用哪一档」摆出来',
+    /general: \{ gpu: v \}/.test(page) && /重启/.test(page) && /diagnostics/.test(page),
+  )
 }
 
 /**

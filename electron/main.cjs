@@ -2938,6 +2938,8 @@ function registerIpc() {
     // 密钥先洗干净再落盘，脏字符是「Key 明明填对了却 401」的头号原因
     const secretNotes = sanitizeSecrets(patch)
     const next = store.patch(patch || {})
+    // 「GPU 加速渲染」要重启才生效，而重启前读的是那份明文小文件 —— 配置一改就同步过去
+    if (patch && patch.general) syncGpuPref(next.general?.gpu === true)
     if (secretNotes.length) {
       log?.info('[config] 密钥已清洗', secretNotes.join('；'))
       send('config:notice', { messages: secretNotes })
@@ -2987,7 +2989,11 @@ function registerIpc() {
     }
     return store.get()
   })
-  ipcMain.handle('config:reset', () => store.reset())
+  ipcMain.handle('config:reset', () => {
+    const c = store.reset()
+    syncGpuPref(c?.general?.gpu === true)
+    return c
+  })
 
   /* 在线观众（高能榜）。没连直播间时返回一份「空的但结构完整」的状态，
      界面据此显示「先连上直播间」，而不是空白或者报错 */
@@ -3957,6 +3963,8 @@ function registerIpc() {
       saveError: store.saveError || '',
       logPath: log ? log.file : '',
       // 上一版配置的备份，出事了能从这里捞回来
+      /** 这一次启动实际用的是不是 GPU 渲染（开关改了要重启才生效） */
+      gpu: GPU_ON,
       backupPath: store.file ? `${store.file}.bak` : '',
       voiceCount: (store.get().voiceLibrary || []).length,
       bindingCount: Object.keys(store.get().voiceBindings || {}).length,
@@ -4065,13 +4073,53 @@ async function getLoginInfo() {
 
 /* ------------------------------- 启动 ------------------------------- */
 
-app.disableHardwareAcceleration()
-// 部分无 GPU / 受限环境下 Chromium 的 GPU 进程起不来会直接崩掉，这里强制走软件渲染。
-// 注意别加 --disable-software-rasterizer：--disable-gpu 之后就靠 SwiftShader 顶上，
-// 把它一起禁掉会让 GPU 进程初始化失败，Chromium 直接 FATAL 退出（整机黑屏）。
-app.commandLine.appendSwitch('disable-gpu')
-app.commandLine.appendSwitch('disable-gpu-compositing')
-app.commandLine.appendSwitch('disable-gpu-sandbox')
+/**
+ * 「GPU 加速渲染」开关（默认关）。
+ *
+ * 关着 = 下面那套强制软件渲染：无显卡 / 远程桌面 / 受限环境也能把窗口画出来
+ * （实测透明窗在软件渲染下一像素都画不出来，所以浮窗一律不透明，见 float.cjs 顶部）。
+ * 打开 = 一个开关都不加，交给 Chromium 自己挑：有显卡就用显卡，GPU 进程起不来它会
+ * 自己退回软件渲染。改尺寸时整扇窗不用 CPU 重画一遍，浮窗底部那条 UI 才跟得上边框。
+ *
+ * ⚠️ 这个决定必须在 app ready **之前**做，而配置（chatsparty.enc）是加密的、
+ * 要 ready 之后才解得开 —— 所以开关另存一份明文小文件 gpu.json：配置是主、文件是影，
+ * 改配置和启动时都对一次账（bootstrap 里以配置为准重写一遍，写坏了能自愈）。
+ */
+const GPU_FLAG_FILE = 'gpu.json'
+
+function gpuPref() {
+  try {
+    const f = path.join(app.getPath('userData'), GPU_FLAG_FILE)
+    if (!fs.existsSync(f)) return false
+    return JSON.parse(fs.readFileSync(f, 'utf8'))?.enabled === true
+  } catch {
+    // 读不到 / 写坏了都按「关」处理 —— 软件渲染是兜底那一侧
+    return false
+  }
+}
+
+/** 把配置里的开关镜像到明文小文件。写不进去只影响「下次启动」，不影响这次 */
+function syncGpuPref(on) {
+  try {
+    const f = path.join(app.getPath('userData'), GPU_FLAG_FILE)
+    fs.mkdirSync(path.dirname(f), { recursive: true })
+    fs.writeFileSync(f, JSON.stringify({ enabled: on === true }))
+    return true
+  } catch {
+    return false
+  }
+}
+
+const GPU_ON = gpuPref()
+if (!GPU_ON) {
+  app.disableHardwareAcceleration()
+  // 部分无 GPU / 受限环境下 Chromium 的 GPU 进程起不来会直接崩掉，这里强制走软件渲染。
+  // 注意别加 --disable-software-rasterizer：--disable-gpu 之后就靠 SwiftShader 顶上，
+  // 把它一起禁掉会让 GPU 进程初始化失败，Chromium 直接 FATAL 退出（整机黑屏）。
+  app.commandLine.appendSwitch('disable-gpu')
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+  app.commandLine.appendSwitch('disable-gpu-sandbox')
+}
 
 /**
  * 只允许一个实例。
@@ -4156,6 +4204,8 @@ function bootstrap() {
   log = new Logger(app.getPath('userData'))
   log.info('[app] 启动', process.version, 'packaged=', app.isPackaged)
   store = new ConfigStore()
+  // 明文小文件以配置为准重写一遍：写坏了 / 被别的实例盖掉都能自愈（这次启动已经改不了了）
+  syncGpuPref(store.get().general?.gpu === true)
   if (store.loadError) log.error('[store] 配置读取失败，已回退默认值', store.loadError)
   // 启动时把「载入到了什么」写进日志：配置被另一个实例盖掉时，这一行是唯一证据
   const boot = store.get()

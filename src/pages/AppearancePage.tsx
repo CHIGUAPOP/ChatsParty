@@ -1,5 +1,5 @@
 import React from 'react'
-import { AppConfig } from '../lib/api'
+import { api, AppConfig } from '../lib/api'
 import { PRESET_SEEDS } from '../lib/theme'
 import { Button, Row, Select, SettingsGroup, Switch } from '../components/ui'
 
@@ -22,6 +22,26 @@ export default function AppearancePage({ config, patch, notify }: Props) {
   React.useEffect(() => {
     if (!isHex(hexDraft) || hexDraft.trim().toUpperCase() !== seed.toUpperCase()) setHexDraft(seed)
   }, [seed])
+
+  /**
+   * 这一次启动实际用的是不是 GPU 渲染。
+   *
+   * 开关改了要重启才生效 —— 只看配置的话，用户点了没反应会以为坏了，
+   * 所以把主进程那边的实情摆出来。
+   */
+  const [gpuNow, setGpuNow] = React.useState<boolean | null>(null)
+  React.useEffect(() => {
+    Promise.resolve(api.app?.diagnostics?.())
+      .then((d) => setGpuNow(d?.gpu === true))
+      .catch(() => setGpuNow(null))
+  }, [])
+  const gpuNowText =
+    gpuNow === null
+      ? '当前这次启动：读不到主进程的状态'
+      : gpuNow
+        ? '当前这次启动：GPU 渲染'
+        : '当前这次启动：软件渲染'
+  const gpuPending = config.general?.gpu === true && gpuNow === false
 
   const commitHex = (raw: string) => {
     const v = raw.trim()
@@ -127,6 +147,23 @@ export default function AppearancePage({ config, patch, notify }: Props) {
         </Row>
         <div className="row__hint" style={{ marginTop: 10 }}>
           当前：{config.general?.closeToTray !== false ? '点×收进托盘' : '点×直接退出'}
+        </div>
+      </SettingsGroup>
+
+      <SettingsGroup
+        icon="video"
+        title="渲染"
+        desc="默认走软件渲染：无显卡、远程桌面、受限环境也能把窗口画出来。打开 GPU 加速后，拉窗口时整扇窗不用 CPU 重画一遍，浮窗底部那条 UI 才跟得上边框。"
+      >
+        <Row label="GPU 加速渲染" hint="改完要重启应用才生效">
+          <Switch
+            value={config.general?.gpu === true}
+            onChange={(v) => patch({ general: { gpu: v } })}
+          />
+        </Row>
+        <div className="row__hint" style={{ marginTop: 10 }}>
+          {gpuNowText}
+          {gpuPending ? '（开关已打开，重启应用后才会换成 GPU）' : ''}
         </div>
       </SettingsGroup>
     </div>
