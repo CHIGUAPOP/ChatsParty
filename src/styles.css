@@ -3517,7 +3517,9 @@ body {
 }
 
 /* 分叉：v = 上下两半（高度相加、宽度不变），h = 左右两半（宽度相加、高度不变）。
-   比例 r 由渲染层写在 .float-split__cell 的 flex 上，中间留一条 4px 的缝。 */
+   比例 r 由渲染层写在 .float-split__cell 的 flex 上，中间留一条缝 —— 缝和每一格都被
+   吸附到整**设备**像素（见 FloatShell 的 snapToDevice）：字号 120% 时 4px 是 4.8 个
+   设备像素，缝的两条边会跟着窗口高度来回取整，底下那条 UI 就跟着闪。 */
 .float-split {
   flex: 1 1 0;
   min-width: 0;
@@ -3535,8 +3537,13 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* 兜底：按比例分。渲染层会在内联里写 round() 版（每一格落在整设备像素上），
+     浏览器不支持 round() 时那条内联声明整条作废，这条生效 */
+  flex: 1 1 0;
 }
 .float-split__gap {
+  /* 宽度由渲染层按整设备像素写进内联（字号不是整数时 4px 落在半个设备像素上）；
+     这条只是兜底 */
   flex: 0 0 4px;
   background: color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
 }
@@ -3672,6 +3679,9 @@ body {
   min-height: 0;
   /* 内容不许溢到隔壁那一格。设置弹层是 .float-body 的兄弟节点，不受这条限制 */
   overflow: hidden;
+  /* 布局 / 绘制隔离：拉窗口时这一格里的东西不用把整扇窗带着重排重画一遍 ——
+     渲染跟不上窗口边框的时候，底部那条 UI 就会「慢半拍」，看着就是在抖 */
+  contain: layout paint;
 }
 .float-body--danmaku {
   display: flex;
@@ -3681,6 +3691,13 @@ body {
   border-radius: 0;
   padding: 8px 8px 4px;
 }
+/* 底部那条 UI 单独成一层：竖着拉窗口时它只是被挪位置，不用跟着整扇窗重画一遍。
+   （用户实测：横向拉不抖、竖向拉底部的 UI 抖 —— 差的就是这一层。） */
+.float-composer,
+.vstage__ctrl {
+  will-change: transform;
+}
+
 /* 弹幕浮窗发送条：一条和弹幕区同色的深色矩形，贴满窗口底边（无圆角无留白）。
    输入框本体是透明的，整条看起来就是一块完整的输入区 */
 .float-composer {

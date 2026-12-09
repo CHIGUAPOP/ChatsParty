@@ -152,7 +152,16 @@ const PANES_PROBE = [
   '    const r = el.getBoundingClientRect()',
   '    return { w: r.width, h: r.height }',
   '  })',
-  '  return JSON.stringify({ panes, gaps, innerH: window.innerHeight, innerW: window.innerWidth })',
+  '  const sp = document.querySelector(".float-split")',
+  '  const sr = sp ? sp.getBoundingClientRect() : null',
+  '  return JSON.stringify({',
+  '    panes,',
+  '    gaps,',
+  '    dpr: window.devicePixelRatio,',
+  '    split: sr ? { x: sr.x, y: sr.y, w: sr.width, h: sr.height } : null,',
+  '    innerH: window.innerHeight,',
+  '    innerW: window.innerWidth,',
+  '  })',
   '})()',
 ].join('\n')
 
@@ -300,27 +309,53 @@ async function main() {
   const groups = hook.store.get().float.groups
   ok('合并窗记进了 float.groups', Array.isArray(groups) && groups.length === 1, groups)
 
-  console.log('[8] 合并窗拉大拉小：格子边界不许抖')
+  console.log('[8] 合并窗拉大拉小：格子边界不许抖（量的是设备像素 —— 字号 120% 时 1px = 1.2px）')
   const mrows = []
-  for (let h = 600; h >= 420; h -= 6) {
+  for (let h = 600; h >= 420; h -= 4) {
     M.setBounds({ x: M.getBounds().x, y: M.getBounds().y, width: 400, height: h })
     await wait(60)
     mrows.push({ h, d: await panes(M) })
   }
+  // CSS 像素 → 设备像素。窗口字号是 zoom，「整不整」必须按设备像素算
+  const dev = (v, d) => v * d.dpr
+  // 布局本身只精确到 1/64 个设备像素，留出这个余量
+  const whole = (v) => Math.abs(v - Math.round(v)) < 0.08
+  // 窗口本身不是整设备像素的那一档（显示器缩放是 1.1 这类）没法要求整像素，跳过
+  const wholeRows = mrows.filter((x) => x.d.split && whole(dev(x.d.split.h, x.d)) && whole(dev(x.d.split.w, x.d)))
+  ok('这扇窗的字号确实不是 100%（否则量不出设备像素这回事）', mrows.every((x) => x.d.dpr > 1.1), mrows[0].d.dpr)
+  ok('够多档高度是整设备像素的容器（不然整像素断言没意义）', wholeRows.length >= 8, wholeRows.length)
   ok(
-    '分叉中间那条缝始终 4px',
-    mrows.every((x) => x.d.gaps.length === 1 && Math.abs(x.d.gaps[0].h - 4) < 0.5),
-    mrows.map((x) => x.d.gaps),
+    '分叉中间那条缝落在整设备像素上（约 4 个 CSS 像素）',
+    wholeRows.every((x) => x.d.gaps.length === 1 && whole(dev(x.d.gaps[0].h, x.d)) && Math.abs(x.d.gaps[0].h - 4) < 1),
+    wholeRows.map((x) => +dev(x.d.gaps[0].h, x.d).toFixed(3)),
   )
   ok(
-    '上下两格各占一半（没有随窗口高度来回跳）',
-    mrows.every((x) => x.d.panes.every((p) => Math.abs(p.h - x.d.innerH / 2) <= 2)),
-    mrows.map((x) => x.d.panes.map((p) => Math.round(p.h))),
+    '每一格的高度都落在整设备像素上（没有半像素高度）',
+    wholeRows.every((x) => x.d.panes.every((p) => whole(dev(p.h, x.d)))),
+    wholeRows.map((x) => x.d.panes.map((p) => +dev(p.h, x.d).toFixed(3))),
   )
   ok(
-    '最底下那一格始终贴着窗口底边',
-    mrows.every((x) => Math.abs(x.d.innerH - Math.max(...x.d.panes.map((p) => p.y + p.h))) < 1),
-    mrows.map((x) => Math.round(x.d.innerH - Math.max(...x.d.panes.map((p) => p.y + p.h)))),
+    '每一格的上边也落在整设备像素上（后一半跟着缝走，自然也是整的）',
+    wholeRows.every((x) => x.d.panes.every((p) => whole(dev(p.y, x.d)))),
+    wholeRows.map((x) => x.d.panes.map((p) => +dev(p.y, x.d).toFixed(3))),
+  )
+  ok(
+    '上下两格一样高（缝两边各扣一半，差不超过 1 个设备像素）',
+    wholeRows.every((x) => Math.abs(dev(x.d.panes[0].h, x.d) - dev(x.d.panes[1].h, x.d)) <= 1.1),
+    wholeRows.map((x) => x.d.panes.map((p) => Math.round(dev(p.h, x.d)))),
+  )
+  ok(
+    '最底下那一格始终贴着分叉底边（= 窗口底边）',
+    mrows.every((x) => {
+      if (!x.d.split) return false
+      const bottom = Math.max(...x.d.panes.map((p) => p.y + p.h))
+      return Math.abs(dev(x.d.split.y + x.d.split.h - bottom, x.d)) < 0.08
+    }),
+    mrows.map((x) => {
+      if (!x.d.split) return null
+      const bottom = Math.max(...x.d.panes.map((p) => p.y + p.h))
+      return +dev(x.d.split.y + x.d.split.h - bottom, x.d).toFixed(3)
+    }),
   )
   await place(M, { x: area.x + 200, y: area.y + 100, width: 400, height: 600 })
 
@@ -400,6 +435,14 @@ async function main() {
     ok('三格也没有把窗口拉长', m3.width === m2b.width && m3.height === m2b.height, { got: [m3.width, m3.height], want: [m2b.width, m2b.height] })
     const d4 = await dom(M2)
     ok('渲染层摆出三格（一个左右分叉 + 一个上下分叉）', d4.panes === 3 && d4.grips === 3 && d4.h === 1 && d4.v === 1, d4)
+    const g4 = await panes(M2)
+    const wholeAt = (v, dpr) => Math.abs(v * dpr - Math.round(v * dpr)) < 0.08
+    ok(
+      '三格的每一条边都落在整设备像素上（嵌套分叉也一样）',
+      g4.panes.every((p) => wholeAt(p.x, g4.dpr) && wholeAt(p.y, g4.dpr) && wholeAt(p.w, g4.dpr) && wholeAt(p.h, g4.dpr)) &&
+        g4.gaps.every((gp) => wholeAt(Math.min(gp.w, gp.h), g4.dpr)),
+      g4.panes.map((p) => [+(p.x * g4.dpr).toFixed(2), +(p.y * g4.dpr).toFixed(2), +(p.w * g4.dpr).toFixed(2), +(p.h * g4.dpr).toFixed(2)]),
+    )
     const gs = hook.store.get().float.groups
     ok(
       '三格的布局记进了 float.groups',

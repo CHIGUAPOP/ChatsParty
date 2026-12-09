@@ -1816,6 +1816,23 @@ function testFloatWindow() {
     /armDragEnd/.test(shell) && /api\.float\?\.onDrag\?\.\(\(s\) => \{[\s\S]{0,120}?armDragEnd\(\)/.test(shell),
   )
   ok(
+    '每一格和那条缝都落在整设备像素上（半像素的边会让底部 UI 竖着拉时闪）',
+    /round\(nearest, calc\(/.test(shell) &&
+      /devicePixelRatio/.test(shell) &&
+      /snapToDevice/.test(shell) &&
+      /float-split__gap" style=\{\{ flex:/.test(shell) &&
+      /flex: 1 1 0/.test(css),
+  )
+  ok(
+    '缝按比例从两边各扣一半（两格才真的各占一半）',
+    /node\.r \* gap/.test(shell) && /calc\(1px \/ \$\{dpr\}\)/.test(shell),
+  )
+  ok(
+    '每格内容做了布局 / 绘制隔离，底部 UI 单独成层（渲染别落在窗口边框后面）',
+    /\.float-body \{[\s\S]{0,300}?contain: layout paint/.test(css) &&
+      /\.float-composer,\s*\.vstage__ctrl \{[\s\S]{0,80}?will-change: transform/.test(css),
+  )
+  ok(
     '渲染层按布局树摆格子，分叉中间留 4px 的缝',
     /float-split__cell/.test(shell) &&
       /float-split__gap/.test(shell) &&

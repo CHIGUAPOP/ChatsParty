@@ -34,7 +34,22 @@ import { EventRow } from '../pages/DanmakuPage'
  * 窗口级 setOpacity —— CSS 淡化在不透明底板上透不到窗后的桌面。
  */
 
-/** 布局树 → 格子。分叉按 r 分配比例，中间隔一条 4px 的缝 */
+/** 分叉中间那条缝的宽度（CSS 像素）。写进内联之前会先吸附到整设备像素 */
+const GAP_CSS = 4
+
+/**
+ * 设备像素比 = 窗口字号（zoom）× 显示器缩放。
+ *
+ * 「边落没落在整像素上」只看它：字号 120% 时 1 个 CSS 像素是 1.2 个设备像素，
+ * 按 CSS 像素取整等于没取整 —— 竖着拉窗口时每帧的小数部分都在变，
+ * 底部那条 UI 的边就会一像素一像素地闪（用户实测：横向不抖、竖向抖）。
+ */
+const dprOf = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)
+
+/** 把一段 CSS 长度吸附到整设备像素上（返回的还是 CSS 像素） */
+const snapToDevice = (css: number) => Math.max(1, Math.round(css * dprOf())) / dprOf()
+
+/** 布局树 → 格子。分叉按 r 分配比例，中间隔一条缝 */
 function LayoutView({
   node,
   render,
@@ -43,13 +58,24 @@ function LayoutView({
   render: (p: FloatPanel) => React.ReactNode
 }) {
   if (node.t === 'leaf') return <>{render(node.p)}</>
+  const dpr = dprOf()
+  const gap = snapToDevice(GAP_CSS)
   return (
     <div className={`float-split float-split--${node.dir}`}>
-      <div className="float-split__cell" style={{ flex: `${node.r} 1 0` }}>
+      {/* 前一半落在**整设备像素**上，后一半把剩下的全拿走（剩下的自然也是整的）。
+          按 flex-grow 平分的话两格会算出半个设备像素；按 CSS 像素 round 的话，
+          字号不是整数时照样是半像素。缝也按比例从两边各扣一半，两格才真的各占一半。
+          浏览器不支持 round() 时这条内联声明整条作废，退回 CSS 里的按比例分。 */}
+      <div
+        className="float-split__cell"
+        style={{
+          flex: `0 0 round(nearest, calc(${(node.r * 100).toFixed(4)}% - ${(node.r * gap).toFixed(4)}px), calc(1px / ${dpr}))`,
+        }}
+      >
         <LayoutView node={node.a} render={render} />
       </div>
-      <div className="float-split__gap" />
-      <div className="float-split__cell" style={{ flex: `${1 - node.r} 1 0` }}>
+      <div className="float-split__gap" style={{ flex: `0 0 ${gap}px` }} />
+      <div className="float-split__cell">
         <LayoutView node={node.b} render={render} />
       </div>
     </div>
