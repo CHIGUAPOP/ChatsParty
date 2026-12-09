@@ -171,7 +171,8 @@ async function main() {
   }
 
   const names = ONLY.length ? ONLY.filter((n) => PAGES.includes(n)) : PAGES
-  const suffix = LIGHT ? '-light' : ''
+  // M2 风格要单独存一份：以前和普通风格同名，拍 M2 会把普通那份盖掉
+  const suffix = LIGHT ? '-light' : flag('--m2') ? '-m2' : ''
   for (const name of names) {
     await js(`(() => {
       const t = document.querySelector('[data-nav="' + ${JSON.stringify(name)} + '"]')
