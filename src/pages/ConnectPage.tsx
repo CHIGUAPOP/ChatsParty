@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, LoginInfo, Diagnostics } from '../lib/api'
-import { Button, Row, SectionTitle, SettingsGroup, Switch, TextField, Avatar } from '../components/ui'
+import { Button, Row, SettingsGroup, Switch, TextField, Avatar } from '../components/ui'
 import LaunchpadCard from '../components/LaunchpadCard'
 
 interface Props {
@@ -111,7 +111,6 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
 
   return (
     <div className="section">
-      <SectionTitle>开播准备</SectionTitle>
       <LaunchpadCard config={config} patch={patch} notify={notify} roomId={String(roomId)} />
 
       <div className="page-cols">

@@ -112,9 +112,13 @@ export default function MusicConsole({
   return (
     <section className="side-card side-card--console">
       <header className="side-card__head">
-        <Icon name="music" size={16} />
-        <span>音乐控制台</span>
-        {state.queued > 0 && <span className="side-card__badge">待播 {state.queued}</span>}
+        {/* 标题这一坨包进 .side-card__text：它吃掉剩余空间，三颗按钮自然靠右
+            （早先少了占位元素，按钮全挤在左边，和别的浮窗不一致） */}
+        <div className="side-card__text">
+          <Icon name="music" size={16} />
+          <span className="side-card__title">音乐控制台</span>
+          {state.queued > 0 && <span className="side-card__badge">待播 {state.queued}</span>}
+        </div>
         {actions}
       </header>
 

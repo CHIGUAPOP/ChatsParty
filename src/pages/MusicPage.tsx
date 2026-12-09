@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, MusicAccount, MusicPlaylist, MusicSong } from '../lib/api'
-import { Button, Collapsible, SettingsGroup, Chip, Icon, Row, SectionTitle, Select, VolumeSlider, Switch, TextField, useLiveSave } from '../components/ui'
+import { Button, Collapsible, SettingsGroup, Chip, Icon, M3eField, Row, SectionTitle, Select, VolumeSlider, Switch, TextField, useLiveSave } from '../components/ui'
 import VideoStage from '../components/VideoStage'
 import PlayerPanel from '../components/PlayerPanel'
 import PlaylistDrawer from '../components/PlaylistDrawer'
@@ -287,18 +287,20 @@ export default function MusicPage({ config, patch, notify }: Props) {
       <div className="music-cols">
         <div className="music-cols__main">
 
-          <SettingsGroup icon="search" title="点歌" desc="主播自己搜，或者让观众在弹幕里发「点歌 歌名」">
+          <SettingsGroup icon="search" title="搜歌" desc="主播自己搜，或者让观众在弹幕里发「点歌 歌名」">
         <div className="row">
           <div className="music-search">
-            <input
-              className="field__input"
-              placeholder="歌名 / 歌手，例如：晴天 周杰伦"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing) search()
-              }}
-            />
+            <M3eField variant="outlined" className="cp-field">
+              <input
+                className="cp-field__control"
+                placeholder="歌名 / 歌手，例如：晴天 周杰伦"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing) search()
+                }}
+              />
+            </M3eField>
             <Button onClick={search} disabled={searching || !keyword.trim()} icon="search">
               搜索
             </Button>
@@ -428,15 +430,17 @@ export default function MusicPage({ config, patch, notify }: Props) {
       <SettingsGroup icon="video" title="点 B 站视频">
         <div className="row">
           <div className="music-search">
-            <input
-              className="field__input"
-              placeholder="BV号 或 https://www.bilibili.com/video/BV…"
-              value={bvText}
-              onChange={(e) => setBvText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing) lookupVideo()
-              }}
-            />
+            <M3eField variant="outlined" className="cp-field">
+              <input
+                className="cp-field__control"
+                placeholder="BV号 或 https://www.bilibili.com/video/BV…"
+                value={bvText}
+                onChange={(e) => setBvText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing) lookupVideo()
+                }}
+              />
+            </M3eField>
             <Button onClick={lookupVideo} disabled={bvBusy || !bvText.trim()} icon="search">
               {bvBusy ? '查询中…' : '查询'}
             </Button>
@@ -466,7 +470,7 @@ export default function MusicPage({ config, patch, notify }: Props) {
         <div className="music-cols__side">
 
       <Collapsible icon="settings" title="点歌设置与登录" desc="点歌规则、网易云 Cookie">
-        <SettingsGroup icon="settings" title="点歌设置">
+        <SettingsGroup>
           <Row label="开启弹幕点歌" hint="关掉之后观众发「点歌」不再响应">
             <Switch value={m.enabled} onChange={(v) => patch({ music: { enabled: v } })} />
           </Row>

@@ -133,7 +133,7 @@ function pageAudit(opts) {
   const isControl = (el) => ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(el.tagName)
   /** 这些压在一起是设计如此，不报 */
   const intentional = (el) =>
-    !!el.closest('.field') || // 浮动标签本来就盖在输入框上
+    !!el.closest('.field, m3e-form-field') || // 浮动标签本来就盖在输入框上
     !!el.closest('.snackbar') ||
     el.classList.contains('float-bar') ||
     el.classList.contains('icon-btn__dot') ||
@@ -212,6 +212,9 @@ function pageAudit(opts) {
   for (const el of all) {
     const parent = el.parentElement
     if (!parent || !vis(parent)) continue
+    // m3e 的浮动标签本来就骑在描边上（outlined 变体把标签放在上边框的缺口里），
+    // 必然高出容器半个字高 —— 这是设计，不是溢出
+    if (el.getAttribute('slot') === 'label' && parent.tagName === 'M3E-FORM-FIELD') continue
     const pcs = getComputedStyle(parent)
     if (pcs.overflow !== 'visible' || pcs.overflowX !== 'visible' || pcs.overflowY !== 'visible') continue
     if (pcs.position === 'fixed' || getComputedStyle(el).position === 'fixed') continue
@@ -362,7 +365,9 @@ function pageAudit(opts) {
     if (isButton && !hasHover && !disabled) issues.push('没有 hover 状态层')
     if (isButton && hasHover && noTransition) issues.push('hover 状态层没有过渡（硬切）')
     if (isButton && !hasActive && !disabled) issues.push('没有按下反馈')
-    if (!hasFocus) issues.push('没有 focus-visible 焦点环')
+    // m3e 表单域的焦点环画在宿主的 shadow root 里，文档样式表读不到 —— 不算缺失
+    const inM3eField = Boolean(el.closest('m3e-form-field'))
+    if (!hasFocus && !inM3eField) issues.push('没有 focus-visible 焦点环')
 
     out.motion.push({
       el: key,
@@ -436,7 +441,9 @@ function pageAudit(opts) {
     const isFull = rounded.every((v) => v >= 100)
     const box = el.getBoundingClientRect()
     const isCircle = Math.abs(box.width - box.height) <= 2 && maxR >= Math.min(box.width, box.height) * 0.45
-    const offScale = isFull ? false : rounded.some((v) => !scale.some((s) => Math.abs(s - v) < 0.6))
+    // 胶囊角（>=100px）永远合法 —— 连接按钮组本来就是「外角胶囊 + 内角令牌值」；
+    // 其余的角必须落在 M3E 的形状刻度上
+    const offScale = isFull ? false : rounded.some((v) => v < 100 && !scale.some((s) => Math.abs(s - v) < 0.6))
     if (offScale && !isCircle && !KEEP_ROUND.some((s) => el.matches(s))) {
       const sig = describe(el) + '|' + key
       if (!seenRadius.has(sig)) {
@@ -485,7 +492,7 @@ function pageAudit(opts) {
     if (!vis(row)) continue
     const rr2 = row.getBoundingClientRect()
     let worst = null
-    for (const ctl of row.querySelectorAll('input, select, textarea, button, .field, .slider, .switch')) {
+    for (const ctl of row.querySelectorAll('input, select, textarea, button, m3e-form-field, .slider, .switch')) {
       if (!vis(ctl)) continue
       const cr = ctl.getBoundingClientRect()
       const over = cr.right - rr2.right
@@ -497,28 +504,19 @@ function pageAudit(opts) {
   }
 
   /* ---------- 6b. 输入框内部 ---------- */
-  // 浮动标签本来就盖在输入框上，所以 .field 内部被排除在重叠检查之外；
-  // 但标签不能压到文字上 —— 输入框被压矮（padding 被吃掉）时就会压上去
+  // 标签压不压文字现在由 m3e-form-field 自己保证（outlined 变体里标签落在描边缺口上），
+  // 这条检查只剩「输入框被压矮」这一件我们还会犯的事。
   out.fields = []
-  for (const f of root.querySelectorAll('.field')) {
+  for (const f of root.querySelectorAll('m3e-form-field')) {
     if (!vis(f)) continue
-    const input = f.querySelector('.field__input, .field__select, .field__textarea')
-    const label = f.querySelector('.field__label')
-    if (!input || !label || !vis(input) || !vis(label)) continue
-    // 只有标签已经上浮（is-floating 或聚焦）时才可能压到文字；空字段的静止标签本来就是占位
-    if (!f.classList.contains('is-floating') && !f.matches(':focus-within')) continue
-    const ir = input.getBoundingClientRect()
-    const lr = label.getBoundingClientRect()
-    const cs = getComputedStyle(input)
-    const textTop = ir.top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0)
-    const textBottom = ir.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0)
-    const overlapY = Math.min(lr.bottom, textBottom) - Math.max(lr.top, textTop)
-    if (ir.height < 40 || overlapY > 1) {
+    // 量宿主而不是里面的 input：input 只有一行字高（24px），宿主才是 56dp 的字段
+    const fr = f.getBoundingClientRect()
+    if (fr.height < 40) {
       out.fields.push({
-        field: describe(f) + '「' + textOf(label) + '」',
-        inputH: Math.round(ir.height),
-        textH: Math.round(textBottom - textTop),
-        overlapY: Math.round(overlapY),
+        field: describe(f) + '「' + textOf(f) + '」',
+        inputH: Math.round(fr.height),
+        textH: Math.round(fr.height),
+        overlapY: 0,
       })
     }
   }

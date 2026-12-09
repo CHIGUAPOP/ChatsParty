@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, MusicState } from '../lib/api'
-import { Button, Collapsible, SettingsGroup, Row, Slider, Switch, TextField, TextArea, Select } from '../components/ui'
+import { Button, Collapsible, M3eField, SettingsGroup, Row, Slider, Switch, TextField, TextArea, Select } from '../components/ui'
 import MusicWidget, { MUSIC_POS } from '../components/MusicWidget'
 import DanmakuPreview, { DANMAKU_OVERFLOW, DANMAKU_POS } from '../components/DanmakuPreview'
 import LyricPreview, { LYRIC_POS, LYRIC_LINE_OPTIONS } from '../components/LyricPreview'
@@ -170,9 +170,13 @@ export default function OverlayPage({ config, patch, notify }: Props) {
                 只写 OBS 的话，主播开着浮窗会以为 OBS 那边多连了一个 */}
             画面连接 {status.clients} 个
           </span>
-          <div className="field is-floating" style={{ maxWidth: 140 }}>
+          <M3eField style={{ maxWidth: 140 }}>
+            <label slot="label" htmlFor="overlay-port">
+              端口（改完自动生效）
+            </label>
             <input
-              className="field__input"
+              id="overlay-port"
+              className="cp-field__control"
               inputMode="numeric"
               value={portDraft}
               onChange={(e) => setPortDraft(e.target.value.replace(/[^\d]/g, ''))}
@@ -182,8 +186,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
                 if (e.key === 'Enter') commitPort()
               }}
             />
-            <label className="field__label">端口（改完自动生效）</label>
-          </div>
+          </M3eField>
         </div>
 
         <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: 'wrap' }}>
@@ -550,14 +553,14 @@ export default function OverlayPage({ config, patch, notify }: Props) {
                 { value: '"Source Han Sans SC", sans-serif', label: '思源黑体' },
               ]}
             />
-            <div className="field is-floating">
+            <div className="cp-swatch">
+              <span className="cp-swatch__label">强调色</span>
               <input
                 className="color-input"
                 type="color"
                 value={o.accent}
                 onChange={(e) => patch({ overlay: { accent: e.target.value.toUpperCase() } })}
               />
-              <label className="field__label">强调色</label>
             </div>
           </div>
           <div style={{ marginTop: 16 }}>

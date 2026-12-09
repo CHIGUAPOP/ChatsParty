@@ -1,6 +1,10 @@
 import React from 'react'
 import { createPortal } from 'react-dom'
 import '../md3e-loader.css'
+import { M3eFormField, type M3eFormFieldElement } from '@m3e/react/form-field'
+import { M3eSelect, type M3eSelectElement } from '@m3e/react/select'
+import { M3eOption } from '@m3e/react/option'
+import { M3eExpansionPanel } from '@m3e/react/expansion-panel'
 import { resolveFace } from '../lib/faces'
 import { openUserSpace, userSpaceUrl } from '../lib/links'
 import { VOLUME_STEP } from '../lib/volume'
@@ -278,7 +282,8 @@ export function SettingsGroup({
   children,
 }: {
   icon?: string
-  title: string
+  /** 不给标题就是「无头分组」：外面已经有折叠头 / 分区标题在说明这一组是什么时用，免得标题出现两次 */
+  title?: string
   desc?: string
   /** 完整说明：平时不显示，鼠标停在标题上（或点一下标题旁的 ⓘ）才弹出来 */
   help?: string
@@ -290,27 +295,32 @@ export function SettingsGroup({
   wide?: boolean
   children: React.ReactNode
 }) {
+  const bare = !icon && !title && !desc && !actions
   return (
-    <div className={`card sgroup${wide ? ' sgroup--wide' : ''}`}>
-      <div className="sgroup__head">
-        {icon && (
-          <span className="sgroup__icon">
-            <Icon name={icon} size={20} />
-          </span>
-        )}
-        <div className="sgroup__text">
-          <h3 className="sgroup__title">
-            {title}
-            {help && <Hint text={help} title={title} />}
-          </h3>
-          {desc && <p className="sgroup__desc">{desc}</p>}
-        </div>
-        {actions && (
-          <div className="row" style={{ gap: 8 }}>
-            {actions}
+    <div className={`card sgroup${wide ? ' sgroup--wide' : ''}${bare ? ' sgroup--bare' : ''}`}>
+      {!bare && (
+        <div className="sgroup__head">
+          {icon && (
+            <span className="sgroup__icon">
+              <Icon name={icon} size={20} />
+            </span>
+          )}
+          <div className="sgroup__text">
+            {title && (
+              <h3 className="sgroup__title">
+                {title}
+                {help && <Hint text={help} title={title} />}
+              </h3>
+            )}
+            {desc && <p className="sgroup__desc">{desc}</p>}
           </div>
-        )}
-      </div>
+          {actions && (
+            <div className="row" style={{ gap: 8 }}>
+              {actions}
+            </div>
+          )}
+        </div>
+      )}
       <div className="sgroup__rows">{children}</div>
     </div>
   )
@@ -571,6 +581,48 @@ export function useLiveSave(
   return { value: typing ?? external, onChange, onBlur }
 }
 
+/**
+ * m3e-form-field 的「描边缺口」补丁。
+ *
+ * 字段里有一个隐形标签（.pseudo-label），专门用来在描边上量出标签的缺口宽度。它没有
+ * white-space: nowrap：标签不上浮（字段为空）时会被压成 max-width: 0，文字于是按字符折成一列 ——
+ * 实测「Fish 接口地址」折成 5 行 80px，而宿主只有 76px。多出来的那截看不见，
+ * 但会把字段和它的容器撑出「纵向硬裁切」，还会给滚动容器加一截幽灵可滚距离。
+ * 上游 2.14.1（当前最新）没修，shadow DOM 里的样式外面也改不到，
+ * 所以在字段自己的 shadowRoot 里补一条：隐形标签不折行，缺口允许缩到 0。
+ */
+function useNotchFix(ref: React.MutableRefObject<M3eFormFieldElement | null>) {
+  React.useEffect(() => {
+    let tries = 0
+    let raf = 0
+    const apply = () => {
+      const root = ref.current && ref.current.shadowRoot
+      if (!root) {
+        // 自定义元素还没升级完：下一帧再试，最多 20 帧
+        if (tries++ < 20) raf = requestAnimationFrame(apply)
+        return
+      }
+      if (root.querySelector('style[data-cp-notch]')) return
+      const style = document.createElement('style')
+      style.setAttribute('data-cp-notch', '')
+      style.textContent = '.pseudo-label{white-space:nowrap;overflow:hidden}.outline-notch{min-width:0}'
+      root.appendChild(style)
+    }
+    apply()
+    return () => cancelAnimationFrame(raf)
+  }, [ref])
+}
+
+/** 带缺口补丁的 m3e 表单域（outlined 变体）。页面里别直接用 M3eFormField —— 走这个。 */
+export function M3eField({ children, ...rest }: React.ComponentProps<typeof M3eFormField>) {
+  const ref = React.useRef<M3eFormFieldElement | null>(null)
+  useNotchFix(ref)
+  return (
+    <M3eFormField ref={ref} variant="outlined" className="cp-field" {...rest}>
+      {children}
+    </M3eFormField>
+  )
+}
 export function TextField({
   label,
   value,
@@ -578,6 +630,7 @@ export function TextField({
   type = 'text',
   placeholder,
   mono,
+  hint,
   onEnter,
   onBlur,
 }: {
@@ -587,17 +640,26 @@ export function TextField({
   type?: string
   placeholder?: string
   mono?: boolean
+  /** 字段下方的补充说明。写在这里而不是塞进 label：标签一长就会在描边缺口里换行，把字段撑出一截看不见的高度 */
+  hint?: string
   /** 只给「触发动作」的输入框用（搜索、试一句）。写配置的字段请用 useLiveSave，不要靠回车 */
   onEnter?: () => void
   /** 失焦回调。和 useLiveSave 搭配时用来把没落盘的补上，并把显示切回标准化后的真值 */
   onBlur?: () => void
 }) {
   const draft = useDraftInput(value, onChange)
+  const id = React.useId()
   return (
-    <div className={`field${draft.value ? ' is-floating' : ''}`}>
+    // M3E 的 outlined 文本框：四角 4dp 圆角 + 1dp 描边 + 浮动标签（标签在描边上开缺口）。
+    // 早先自己写的那套是「上圆下直 + 只有底部一条线」，和下拉框长得一模一样。
+    <M3eField {...(hint ? { hideSubscript: 'never' as const } : {})}>
+      <label slot="label" htmlFor={id}>
+        {label}
+      </label>
+      {hint && <span slot="hint">{hint}</span>}
       <input
-        className="field__input"
-        style={mono ? { fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 } : undefined}
+        id={id}
+        className={mono ? 'cp-field__control is-mono' : 'cp-field__control'}
         type={type}
         placeholder={placeholder}
         onChange={draft.onChange}
@@ -614,8 +676,7 @@ export function TextField({
         onBlur={onBlur}
         value={draft.value}
       />
-      <label className="field__label">{label}</label>
-    </div>
+    </M3eField>
   )
 }
 
@@ -626,20 +687,29 @@ export function TextArea({
   onBlur,
   rows = 3,
   placeholder,
+  hint,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
   onBlur?: () => void
   rows?: number
+  /** 字段下方的补充说明。写在这里而不是塞进 label：标签一长就会在描边缺口里换行，把字段撑出一截看不见的高度 */
+  hint?: string
   /** 空着的时候给个格式示例。标签是浮动的，所以占位文字只在没内容时出现 */
   placeholder?: string
 }) {
   const draft = useDraftInput(value, onChange)
+  const id = React.useId()
   return (
-    <div className={`field${draft.value ? ' is-floating' : ''}`}>
+    <M3eField {...(hint ? { hideSubscript: 'never' as const } : {})}>
+      <label slot="label" htmlFor={id}>
+        {label}
+      </label>
+      {hint && <span slot="hint">{hint}</span>}
       <textarea
-        className="field__textarea"
+        id={id}
+        className="cp-field__control"
         rows={rows}
         placeholder={placeholder}
         onChange={draft.onChange}
@@ -648,8 +718,7 @@ export function TextArea({
         onBlur={onBlur}
         value={draft.value}
       />
-      <label className="field__label">{label}</label>
-    </div>
+    </M3eField>
   )
 }
 
@@ -658,23 +727,33 @@ export function Select({
   value,
   onChange,
   options,
+  hint,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
   options: { value: string; label: string }[]
+  /** 字段下方的补充说明。写在这里而不是塞进 label：标签一长就会在描边缺口里换行，把字段撑出一截看不见的高度 */
+  hint?: string
 }) {
+  const id = React.useId()
   return (
-    <div className="field is-floating">
-      <select className="field__select" value={value} onChange={(e) => onChange(e.target.value)}>
+    // exposed dropdown：容器和文本框同一套形状，尾部多一颗箭头图标 ——
+    // 早先是原生 <select> 去掉外观后什么都不补，和输入框第一眼分不清。
+    <M3eField {...(hint ? { hideSubscript: 'never' as const } : {})}>
+      <label slot="label" htmlFor={id}>
+        {label}
+      </label>
+      {hint && <span slot="hint">{hint}</span>}
+      {/* m3e 的 value 类型带多选（string[]）和 null，单选时取字符串即可 */}
+      <M3eSelect id={id} value={value} onChange={(e) => onChange(String((e.target as M3eSelectElement).value ?? ''))}>
         {options.map((o) => (
-          <option key={o.value} value={o.value}>
+          <M3eOption key={o.value} value={o.value}>
             {o.label}
-          </option>
+          </M3eOption>
         ))}
-      </select>
-      <label className="field__label">{label}</label>
-    </div>
+      </M3eSelect>
+    </M3eField>
   )
 }
 
@@ -1019,30 +1098,28 @@ export function Collapsible({
 }) {
   const [open, setOpen] = React.useState(defaultOpen)
   return (
-    <section className={`fold${open ? ' is-open' : ''}`}>
-      <button
-        type="button"
-        className="fold__head"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="fold__chev" aria-hidden>
-          <Icon name="chevron" size={18} />
-        </span>
+    // M3E 折叠面板：头和内容是同一个容器的上下两半（不再是一个带描边的圆角矩形
+    // 顶着另一堆圆角卡片），展开/收起有官方的高度动画。
+    // open 受控：面板自己点开时发 opening/closing，这里跟着同步，React 重渲染才不会把状态按回去。
+    <M3eExpansionPanel
+      className="fold"
+      open={open}
+      onOpening={() => setOpen(true)}
+      onClosing={() => setOpen(false)}
+    >
+      <span slot="header" className="cp-fold__head">
         {icon && (
-          <span className="fold__icon" aria-hidden>
+          <span className="cp-fold__icon" aria-hidden>
             <Icon name={icon} size={18} />
           </span>
         )}
-        <span className="fold__text">
-          <span className="fold__title">{title}</span>
-          {desc && <span className="fold__desc">{desc}</span>}
+        <span className="cp-fold__text">
+          <span className="cp-fold__title">{title}</span>
+          {desc && <span className="cp-fold__desc">{desc}</span>}
         </span>
-        {meta && <span className="fold__meta">{meta}</span>}
-      </button>
-      <div className="fold__body" hidden={!open}>
-        {children}
-      </div>
-    </section>
+        {meta && <span className="cp-fold__meta">{meta}</span>}
+      </span>
+      <div className="cp-fold__body">{children}</div>
+    </M3eExpansionPanel>
   )
 }

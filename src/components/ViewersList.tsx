@@ -63,11 +63,12 @@ export default function ViewersList({ actions }: { actions?: React.ReactNode }) 
   return (
     <section className="side-card side-card--viewers">
       <header className="side-card__head">
-        <Icon name="users" size={16} />
-        <span>当前观众</span>
-        {s.onlineNum > 0 && <span className="side-card__badge">{s.onlineNum} 人在线</span>}
-        <span className="side-card__spacer" />
-        {age && <span className="side-card__meta">{age}</span>}
+        <div className="side-card__text">
+          <Icon name="users" size={16} />
+          <span className="side-card__title">当前观众</span>
+          {s.onlineNum > 0 && <span className="side-card__badge">{s.onlineNum} 人在线</span>}
+          {age && <span className="side-card__meta">{age}</span>}
+        </div>
         {actions}
       </header>
 

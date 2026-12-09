@@ -5333,17 +5333,23 @@ function checkM3eLayer() {
 
   ok('样式表里有这一层', /M3 Expressive 重排层/.test(css))
   ok('设置行有最小高度（行太挤的根子）', /--cp-row-h: 60px/.test(css) && /\.row--setting \{[\s\S]{0,120}?min-height: var\(--cp-row-h\)/.test(css))
-  ok('设置行之间有发丝线', /\.row--setting \+ \.row--setting \{[\s\S]{0,120}?border-top/.test(css))
+  ok('设置行之间不画发丝线（靠间距分组）', /\.row--setting \+ \.row--setting \{\s*margin-top: 0;\s*\}/.test(css) && !/\.row--setting \+ \.row--setting \{[\s\S]{0,120}?border-top/.test(css))
   ok('设置页两列是对齐网格（不再是瀑布流）', /\.page-cols \{[\s\S]{0,140}?display: grid/.test(css) && /\.page-cols \{[\s\S]{0,220}?grid-template-columns: repeat\(auto-fit/.test(css) && !/columns: 2 440px/.test(css))
   ok('卡片窄了操作区换行、地址行跟着卡片宽度折', /@container \(max-width: 560px\)/.test(css) && /\.panel-src \{[\s\S]{0,80}?container-type: inline-size/.test(css))
   ok('Row 组件带设置行语义', /row row--between row--setting/.test(ui))
   ok('有 SettingsGroup 组件且带图标位', /export function SettingsGroup\(/.test(ui) && /sgroup__icon/.test(ui) && /\.sgroup__icon \{/.test(css))
+  ok('分组可以无头（外面已经有折叠头 / 分区标题时不再重复一次标题）', /sgroup--bare/.test(ui) && /\.sgroup--bare \.sgroup__rows/.test(css))
+  ok('字段的补充说明走 hint 插槽，不塞进标签', /slot="hint"/.test(ui) && /hideSubscript/.test(ui))
+  ok('m3e 隐形标签不折行（shadow 补丁，否则空字段会被撑出看不见的高度）', /data-cp-notch/.test(ui) && /white-space:nowrap/.test(ui))
+  ok('提示条不靠左侧竖线、播放器卡片不描边', !/\.tip \{[\s\S]{0,200}?border-left/.test(css) && !/\.player \{[\s\S]{0,240}?border:/.test(css))
+  ok('小按钮都有按下反馈', /\.swatch:active/.test(css) && /\.float-bar:active/.test(css) && /\.hint__btn:active/.test(css) && /\.avatar-btn:active/.test(css))
+  ok('滑块 / 色板 / 取色器 / 播放器按钮键盘焦点看得见', /\.slider:focus-visible/.test(css) && /\.swatch:focus-visible/.test(css) && /\.color-input:focus-visible/.test(css) && /\.player__btn:focus-visible/.test(css))
 
   const GROUPED = ['ConnectPage', 'MusicPage', 'VoicePage', 'VoicesPage', 'AppearancePage', 'OverlayPage', 'FloatPage', 'AboutPage']
   const missing = GROUPED.filter((n) => !/<SettingsGroup/.test(page(n)))
   ok('八个设置页都用上了分组卡', missing.length === 0, missing.join(','))
 
-  ok('点歌页是左搜歌右队列', /music-cols__main/.test(page('MusicPage')) && /\.music-cols \{/.test(css))
+  ok('点歌页是单列（右栏内容排在底下）', /music-cols__main/.test(page('MusicPage')) && /\.music-cols \{[\s\S]{0,120}?grid-template-columns: minmax\(0, 1fr\)/.test(css))
   ok('弹幕行高给足', /\.danmaku-item \{[\s\S]{0,160}?min-height: var\(--cp-list-row-h\)/.test(css))
   ok('右侧栏加宽到 360', /\.danmaku-side \{[\s\S]*?flex: 0 0 360px/.test(css))
   {
@@ -5384,7 +5390,8 @@ function checkNavTree() {
 
   ok('两列排布是对齐网格，不再是瀑布流', /\.page-cols \{[\s\S]{0,140}?display: grid/.test(css) && !/columns: 2 440px/.test(css))
   ok('折叠块组件在 ui 里', /export function Collapsible\(/.test(ui))
-  ok('折叠时内容留在 DOM 里（display:none，不是卸载）', /hidden=\{!open\}/.test(ui) && /\.fold__body\[hidden\] \{[\s\S]{0,60}?display: none/.test(css))
+  ok('折叠块用 M3E 折叠面板（头和内容一体，展开有动画）', /M3eExpansionPanel/.test(ui) && /onOpening/.test(ui) && /onClosing/.test(ui))
+  ok('折叠时内容留在 DOM 里（不是卸载）', /className="cp-fold__body">\{children\}/.test(ui))
   ok('折叠块在两列里横跨整行', /\.page-cols > \.fold \{[\s\S]{0,80}?grid-column: 1 \/ -1/.test(css))
   ok('常用在表面、不常用的折起来（各页都用了折叠块）', ['VoicePage', 'OverlayPage', 'VoicesPage', 'AboutPage', 'MusicPage'].every((n) => /<Collapsible/.test(read('src/pages/' + n + '.tsx'))))
 }

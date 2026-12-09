@@ -154,11 +154,13 @@ function splitAliases(s: string): string[] {
  */
 function AliasField({
   label,
+  hint,
   placeholder,
   value,
   onSave,
   notify }: {
   label: string
+  hint?: string
   placeholder?: string
   value: string[]
   onSave: (arr: string[]) => Promise<unknown>
@@ -170,6 +172,7 @@ function AliasField({
   return (
     <TextField
       label={label}
+      hint={hint}
       value={live.value}
       onChange={live.onChange}
       onBlur={live.onBlur}
@@ -219,7 +222,8 @@ function CommandNamesCard({ config, patch, notify }: Props) {
 
       <div style={{ marginTop: 14 }}>
         <TextArea
-          label="命令一览（跟着上面的叫法自动变）"
+          label="命令一览"
+          hint="跟着上面的叫法自动变"
           value={VOICE_COMMANDS.map((c) => `${prefix}${primary(c.kind)}${c.arg}`).join('  ')}
           onChange={() => {}}
           rows={2}
@@ -230,7 +234,8 @@ function CommandNamesCard({ config, patch, notify }: Props) {
         {/* 点歌触发词跟音色指令是两回事（不用前缀、直接「点歌 歌名」），
             但主播改指令时想一起看到，就并排放在这里；点歌页里也能改，改的是同一处 */}
         <AliasField
-          label="点歌触发词（不用前缀，直接「点歌 歌名」）"
+          label="点歌触发词"
+          hint="不用前缀，直接发「点歌 歌名」"
           placeholder="删空 = 用「点歌」"
           value={Array.isArray(config.music?.commands) ? config.music.commands : []}
           onSave={(arr) => patch({ music: { commands: arr } })}
@@ -393,7 +398,8 @@ function DesignExpander({ config, patch, notify }: Props) {
 
       <div className="grid" style={{ marginTop: 12 }}>
         <TextField
-          label="接口地址（留空用供应商默认）"
+          label="接口地址"
+          hint="留空用供应商默认"
           value={llm.baseUrl || ''}
           onChange={(v) => setLlm('baseUrl', v.trim())}
           placeholder={current?.baseUrl || 'https://api.deepseek.com/v1'}
@@ -445,7 +451,13 @@ function DesignExpander({ config, patch, notify }: Props) {
       </div>
 
       <SectionTitle>补全公式</SectionTitle>
-      <TextArea label="模型要填的公式（改提示词模板时照着这个写）" value={formula} onChange={() => {}} rows={6} />
+      <TextArea
+        label="模型要填的公式"
+        hint="改提示词模板时照着这个写"
+        value={formula}
+        onChange={() => {}}
+        rows={6}
+      />
 
       <div style={{ marginTop: 12 }}>
         <TextArea
@@ -733,7 +745,8 @@ export default function VoicesPage({ config, patch, notify }: Props) {
 
         <div className="grid" style={{ marginTop: 12 }}>
           <Select
-            label="Fish 模型（合成报 401/402 就换一个）"
+            label="Fish 模型"
+            hint="合成报 401/402 就换一个"
             value={config.platformModel?.fish || ''}
             onChange={(v) => patch({ platformModel: { fish: v } })}
             options={[
@@ -744,14 +757,16 @@ export default function VoicesPage({ config, patch, notify }: Props) {
             ]}
           />
           <TextField
-            label="Fish 接口地址（留空用默认）"
+            label="Fish 接口地址"
+            hint="留空用默认"
             value={config.platformBase?.fish || ''}
             onChange={(v) => patch({ platformBase: { fish: v.trim() } })}
             placeholder="https://api.fish.audio"
             mono
           />
           <TextField
-            label="OpenAI 接口地址（留空用默认）"
+            label="OpenAI 接口地址"
+            hint="留空用默认"
             value={config.platformBase?.openai || ''}
             onChange={(v) => patch({ platformBase: { openai: v.trim() } })}
             placeholder="https://api.openai.com/v1"

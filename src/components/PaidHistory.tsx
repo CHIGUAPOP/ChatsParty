@@ -32,11 +32,12 @@ export default function PaidHistory({ events, actions }: { events: LiveEvent[]; 
   return (
     <section className="side-card side-card--paid">
       <header className="side-card__head">
-        <Icon name="gift" size={16} />
-        <span>礼物 · 付费留言</span>
-        {rows.length > 0 && <span className="side-card__badge">{rows.length}</span>}
-        <span className="side-card__spacer" />
-        {total > 0 && <span className="side-card__meta">≈ ¥{total}</span>}
+        <div className="side-card__text">
+          <Icon name="gift" size={16} />
+          <span className="side-card__title">礼物 · 付费留言</span>
+          {rows.length > 0 && <span className="side-card__badge">{rows.length}</span>}
+          {total > 0 && <span className="side-card__meta">≈ ¥{total}</span>}
+        </div>
         {actions}
       </header>
 

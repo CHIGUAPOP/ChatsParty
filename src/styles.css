@@ -538,10 +538,13 @@ body {
   z-index: 1;
 }
 
+/* 尺寸交给 <Icon size>：svg 的 width/height 属性只在没有 CSS 覆盖时才生效。
+   以前这里写死 24px，把 11 处调用点请求的 15–26px 全压成 24px ——
+   36px 的图标容器里塞 24px 的图标，圆角容器被撑满，看着就是「图标没适配圆角」。
+   容器级的覆盖（.float-tbtn / .fold__chev / .hint__btn …）照旧生效。 */
 .nav-rail__icon {
-  width: 24px;
-  height: 24px;
   display: block;
+  flex: 0 0 auto;
 }
 
 .nav-rail__item .nav-rail__icon {
@@ -791,7 +794,7 @@ body {
 
 /* ---- connected button group：M3E 里取代了分段按钮 ----
    按钮组本身没有颜色，只有形状：2dp 间隙、外角胶囊、内角 8dp（按下收到 4dp），
-   选中项自己变回胶囊，不挤邻居的宽度。适合「二选一 / 三选一」这种互斥选择 ——
+   选中项只换底色和字重，形状跟着自己在组里的位置走。适合「二选一 / 三选一」这种互斥选择 ——
    深色 / 浅色以前是个开关，可开关表达的是「开 / 关」，不是「哪一个」。 */
 .btn-group {
   display: inline-flex;
@@ -825,16 +828,19 @@ body {
 }
 
 .btn-group__btn:first-child {
-  border-radius: var(--md-sys-shape-corner-full) 0 0 var(--md-sys-shape-corner-full);
+  border-radius: var(--md-sys-shape-corner-full) var(--md-sys-shape-corner-small)
+    var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-full);
 }
 
 .btn-group__btn:last-child {
-  border-radius: 0 var(--md-sys-shape-corner-full) var(--md-sys-shape-corner-full) 0;
+  border-radius: var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-full)
+    var(--md-sys-shape-corner-full) var(--md-sys-shape-corner-small);
 }
 
-/* 选中：整颗变回胶囊 + 次级容器色 + emphasized 字重（写在 first/last 之后，同特异性靠顺序赢） */
+/* 选中：次级容器色 + emphasized 字重。**不覆盖圆角** ——
+   早先选中项会把圆角整颗改回胶囊，于是选中的那颗是完整胶囊、
+   没选中的那颗一边直角一边圆角，两颗形状对不上（用户截图里就是这个）。 */
 .btn-group__btn[aria-pressed='true'] {
-  border-radius: var(--md-sys-shape-corner-full);
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
   font-weight: var(--md-sys-typescale-label-large-weight-emphasized);
@@ -893,102 +899,61 @@ body {
 
 /* ------------------------------ 输入控件 ------------------------------ */
 
-.field {
-  position: relative;
+/* 输入控件的形状、描边、浮动标签全部交给 @m3e/web 的 m3e-form-field（outlined 变体：
+   四角 4dp 圆角 + 1dp 描边，标签在描边上开缺口）。这里只补布局和 m3e 不管的几件小事。 */
+.cp-field {
+  /* m3e-form-field 的 :host 写死 width: 270px —— 窄行里会把整行顶出去（实测超 80px）。
+     用它自己的 CSS 变量改回「跟着容器走」。 */
+  --m3e-form-field-width: 100%;
   /* 基准宽 160px，但允许被挤窄（min-width: 0）。
      以前把 min-width 钉死在 160px，窄容器里这个字段不肯缩 ——
      顶出容器右边 10px（点歌页的音质/清晰度那几行就是这么被切掉的）。 */
   flex: 1 1 160px;
   min-width: 0;
+  max-width: 100%;
 }
 
-.field__input,
-.field__select,
-.field__textarea {
-  width: 100%;
-  /* 输入控件的固有最小宽度是「size 属性推出来的宽度」（select 是最长选项的宽度，
-     两者都不肯折行），不放开就会把外层的框顶宽、连带把旁边的按钮挤出容器。
-     放开后控件跟着容器走，选项文字由控件自己截断。 */
+/* 插槽里的控件也要能缩：默认按内容撑开 */
+.cp-field m3e-select,
+.cp-field input,
+.cp-field textarea {
   min-width: 0;
-  font-family: inherit;
-  font-size: 14px;
-  color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container-high);
-  border: none;
-  border-bottom: 1px solid var(--md-sys-color-outline);
-  border-radius: 4px 4px 0 0;
-  padding: 20px 16px 8px;
-  outline: none;
-  transition: border-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
-}
-
-.field__input:focus,
-.field__select:focus,
-.field__textarea:focus {
-  border-bottom: 2px solid var(--md-sys-color-primary);
-  padding-bottom: 7px;
-}
-
-.field__label {
-  position: absolute;
-  left: 16px;
-  top: 16px;
-  font-size: 14px;
-  line-height: 16px;
-  color: var(--md-sys-color-on-surface-variant);
-  pointer-events: none;
-  transform-origin: left top;
-  transition:
-    transform var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short),
-    color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+  max-width: 100%;
 }
 
 /* 占位文字只在聚焦时出现 —— 此时标签已经上浮，两者不会重叠 */
-.field__input::placeholder,
-.field__textarea::placeholder {
+.cp-field input::placeholder,
+.cp-field textarea::placeholder {
   color: transparent;
   transition: color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
 }
 
-.field__input:focus::placeholder,
-.field__textarea:focus::placeholder {
+.cp-field:focus-within input::placeholder,
+.cp-field:focus-within textarea::placeholder {
   color: var(--md-sys-color-on-surface-variant);
   opacity: 0.7;
 }
 
-/* 上浮：有内容（is-floating）或已聚焦 */
-.field.is-floating .field__label,
-.field:focus-within .field__label {
-  transform: translateY(-12px) scale(0.75);
+/* 等宽输入框（HEX、密钥这类）只换字体 */
+.cp-field__control.is-mono {
+  font-family: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+  font-size: 13px;
+  letter-spacing: 0.02em;
 }
 
-/* 聚焦时标签用主色，仅填充时用次级色 —— 对齐 MD3 filled text field */
-.field.is-floating .field__label {
+/* 颜色选择器不是文本控件：m3e 会把插槽里 input 的描边和底色全抹掉，色块就没了。
+   所以它自己一组，标签摆在上面（色块里没有文字可浮动）。 */
+.cp-swatch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.cp-swatch__label {
+  font-size: 12px;
+  line-height: 16px;
   color: var(--md-sys-color-on-surface-variant);
-}
-
-.field:focus-within .field__label {
-  color: var(--md-sys-color-primary);
-}
-
-.field__textarea {
-  min-height: 88px;
-  resize: vertical;
-  line-height: 1.6;
-}
-
-.field__select {
-  appearance: none;
-  cursor: pointer;
-}
-
-.field__select option {
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
-}
-
-.field--search .field__input {
-  padding-left: 44px;
 }
 
 /* 开关：轨道 52×32、2dp 描边、全圆角；手柄未选中 16dp、选中 24dp、按下 28dp。
@@ -1097,6 +1062,27 @@ body {
   border-radius: var(--md-sys-shape-corner-full);
   background: var(--md-sys-color-primary);
   border: none;
+  transition:
+    width var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short),
+    height var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short),
+    margin-top var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short);
+}
+
+/* 悬停把滑块拉长一点、按住把它撑宽 —— 形状自己说明「能拖」。
+   三个属性都是尺寸类，走带过冲的 spatial 弹簧。 */
+.slider:hover::-webkit-slider-thumb {
+  height: 32px;
+  margin-top: -8px;
+}
+
+.slider:active::-webkit-slider-thumb {
+  width: var(--md-sys-motion-stretch);
+}
+
+.slider:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 4px;
+  border-radius: var(--md-sys-shape-corner-full);
 }
 
 .slider::-moz-range-track {
@@ -1201,6 +1187,15 @@ body {
   border-color: var(--md-sys-color-on-surface);
 }
 
+.swatch:active {
+  transform: scale(var(--md-sys-motion-press));
+}
+
+.swatch:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
 .color-input {
   width: 64px;
   height: 40px;
@@ -1209,6 +1204,11 @@ body {
   border-radius: var(--md-sys-shape-corner-small);
   background: var(--md-sys-color-surface-container-high);
   cursor: pointer;
+}
+
+.color-input:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
 }
 
 /* ------------------------------ 弹幕列表 ------------------------------ */
@@ -1287,12 +1287,19 @@ body {
   border-radius: var(--md-sys-shape-corner-full);
   background: none;
   cursor: pointer;
-  transition: box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+  transition:
+    box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    transform var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short);
 }
 
 /* 悬停不位移：弹幕一秒十条，头像跳来跳去比没有反馈更烦 */
 .avatar-btn:hover {
   box-shadow: 0 0 0 2px var(--md-sys-color-outline);
+}
+
+/* 按下才压一下：这是用户自己点的动作，不是弹幕刷出来的 */
+.avatar-btn:active {
+  transform: scale(var(--md-sys-motion-press));
 }
 
 .avatar-btn:focus-visible {
@@ -1496,11 +1503,13 @@ body {
   background: var(--md-sys-color-surface-container);
   border-radius: var(--md-sys-shape-corner-small);
   padding: 10px 12px;
-  border-left: 3px solid var(--md-sys-color-primary);
 }
 
+/* 警示条原来靠左边一条 3px 的竖线提示 —— 又是一条描边。
+   换成一层淡红的底：少一条线，语义还更清楚。 */
 .tip--warn {
-  border-left-color: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-surface);
+  background: color-mix(in srgb, var(--md-sys-color-error) 14%, var(--md-sys-color-surface-container));
 }
 
 /* 连通性自检结果 */
@@ -1735,7 +1744,6 @@ body {
 /* 键盘焦点环：导航项 / 折叠块头 / 朗读胶囊自己没有状态层，给一圈主色描边 */
 .nav-group__head:focus-visible,
 .nav-rail__item:focus-visible,
-.fold__head:focus-visible,
 .speech-chip__btn:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
@@ -1884,8 +1892,8 @@ body {
   width: 100%;
 }
 
-.music-search .field__input {
-  flex: 1;
+.music-search .cp-field {
+  flex: 1 1 auto;
 }
 
 .music-results {
@@ -2343,7 +2351,7 @@ body {
 .dm-preview__medal {
   font-size: 10px;
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--md-sys-shape-corner-small);
   background: rgba(255, 255, 255, 0.14);
 }
 
@@ -2785,6 +2793,26 @@ body {
   font-weight: 500;
   color: var(--md-sys-color-on-surface);
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  /* 标题栏永远只有一行：窄浮窗里宁可把超出的那截淡掉，也不换行把下面的内容压扁 */
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* 头部里「会被挤」的那一坨（图标 + 标题 + 徽标 + 右侧小字）。
+   平时它把剩余空间吃掉 —— 右边本来就是空的，24px 的淡出遮罩落在空处看不出来；
+   宽度不够时它先缩，缩到比内容窄，就从右缘把超出的部分淡掉。
+   右侧三颗按钮在容器外面、不参与收缩，所以永远完整。 */
+.side-card__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.side-card__text > * {
+  flex: 0 0 auto;
 }
 
 .side-card__badge {
@@ -2802,9 +2830,7 @@ body {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.side-card__spacer {
-  flex: 1 1 auto;
-}
+/* 头部右对齐不再靠占位元素：现在是 .side-card__text 把剩余空间吃掉（见上） */
 
 .side-card__body {
   flex: 1 1 auto;
@@ -3423,11 +3449,18 @@ body {
   cursor: pointer;
 }
 
+/* 这一块是 div[role=button][tabindex]：键盘能聚焦，就得给焦点环 */
+.lp-item__main:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+  border-radius: var(--md-sys-shape-corner-small);
+}
+
 .lp-check {
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
-  border-radius: 5px;
+  border-radius: var(--md-sys-shape-corner-extra-small);
   border: 1.5px solid var(--md-sys-color-outline);
   display: inline-flex;
   align-items: center;
@@ -4016,7 +4049,12 @@ body {
   cursor: pointer;
   opacity: 0.45;
   transition:
-    opacity var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+    opacity var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    transform var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short);
+}
+
+.float-bar:active {
+  transform: scale(var(--md-sys-motion-press));
 }
 .float-bar::after {
   content: '';
@@ -4755,9 +4793,10 @@ body {
   gap: 24px;
 }
 
+/* 行与行之间不画线：M3E 的设置列表靠间距分组，一摞发丝线会把一张卡切成好几块。
+   间距本来就够（每行上下各 12px），描边去掉之后卡片才像一整块。 */
 .row--setting + .row--setting {
   margin-top: 0;
-  border-top: 1px solid var(--cp-hairline);
 }
 
 .row--setting .row__label {
@@ -4784,7 +4823,7 @@ body {
   flex: 0 0 auto;
   width: 36px;
   height: 36px;
-  border-radius: 12px;
+  border-radius: var(--md-sys-shape-corner-medium);
   display: grid;
   place-items: center;
   background: var(--md-sys-color-primary-container);
@@ -4812,6 +4851,11 @@ body {
 
 .sgroup__rows {
   margin-top: 12px;
+}
+
+/* 无头分组（外面已经有折叠头 / 分区标题在说明这一组是什么）：内容直接贴卡片内边距 */
+.sgroup--bare .sgroup__rows {
+  margin-top: 0;
 }
 
 .sgroup__rows > .row--setting:first-child {
@@ -4867,7 +4911,7 @@ body {
 
 /* 手动指定横跨整行的卡：它比同排另一张高得多时用，免得旁边空出一大块 */
 .page-cols > .sgroup--wide,
-.fold__body > .sgroup--wide {
+.cp-fold__body > .sgroup--wide {
   grid-column: 1 / -1;
 }
 
@@ -4887,63 +4931,30 @@ body {
   margin: 8px 0 4px;
 }
 
-/* ---- 折叠块：常用的摆在明面上，不常用的收起来 ---- */
+/* ---- 折叠块：常用的摆在明面上，不常用的收起来 ----
+   容器是 m3e-expansion-panel：头和内容是同一个容器的上下两半，
+   不再是「一个带描边的圆角矩形顶着一堆圆角卡片」；展开/收起是官方的高度动画。
+   这里只管头部的排版和内容区的网格。 */
 .fold {
   display: block;
 }
 
-.fold__head {
+.cp-fold__head {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
-  padding: 12px 16px;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--cp-radius-card);
-  background: var(--md-sys-color-surface-container-low);
+  min-width: 0;
   color: var(--md-sys-color-on-surface);
-  font-family: inherit;
-  cursor: pointer;
-  text-align: left;
-  transition: background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
 }
 
-.fold__head:hover {
-  background: var(--md-sys-color-surface-container);
-}
-
-.fold__chev {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  color: var(--md-sys-color-on-surface-variant);
-  transition: transform var(--md-sys-motion-duration-spatial-medium) var(--md-sys-motion-easing-spatial-medium);
-}
-
-/* 箭头默认朝右（收起），展开时转成朝下 */
-.fold__chev .nav-rail__icon {
-  width: 18px;
-  height: 18px;
-  transform: rotate(-90deg);
-}
-
-.fold.is-open .fold__chev .nav-rail__icon {
-  transform: rotate(0deg);
-}
-
-.fold__icon {
+.cp-fold__icon {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
   color: var(--md-sys-color-primary);
 }
 
-.fold__icon .nav-rail__icon {
-  width: 20px;
-  height: 20px;
-}
-
-.fold__text {
+.cp-fold__text {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -4951,27 +4962,27 @@ body {
   gap: 2px;
 }
 
-.fold__title {
+.cp-fold__title {
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
 }
 
-.fold__desc {
+.cp-fold__desc {
   font-size: 12.5px;
   font-weight: 400;
   line-height: 17px;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.fold__meta {
+.cp-fold__meta {
   flex: 0 0 auto;
   font-size: 12px;
   color: var(--md-sys-color-on-surface-variant);
 }
 
 /* 收起来的东西照样排整齐 */
-.fold__body {
+.cp-fold__body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
   gap: var(--cp-gap);
@@ -4979,23 +4990,17 @@ body {
   margin-top: var(--cp-gap);
 }
 
-/* [hidden] 的 UA 规则是 display:none，但 .fold__body 的 display:grid 会盖掉它
-   —— 必须自己再压一道，不然「收起」根本收不起来 */
-.fold__body[hidden] {
-  display: none;
-}
-
-.fold__body > .card,
-.fold__body > .sgroup {
+.cp-fold__body > .card,
+.cp-fold__body > .sgroup {
   margin: 0;
 }
 
-.fold__body > .card + .card {
+.cp-fold__body > .card + .card {
   margin-top: 0;
 }
 
 /* 折叠块在网格里时，间距由网格的 gap 管，外边距别再叠一层 */
-.page-cols > .fold > .fold__body {
+.page-cols > .fold > .cp-fold__body {
   margin-top: 0;
 }
 
@@ -5034,11 +5039,7 @@ body {
 
 /* ---- 按钮尺寸在上面的 .btn 里按 M3E 官方值写死（S 40dp / XS 32dp），这里不再覆盖 ---- */
 
-.field__input,
-.field__select,
-.field__textarea {
-  border-radius: var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-small) 0 0;
-}
+/* 输入控件的圆角 / 描边 / 浮动标签现在都由 m3e-form-field 提供（见上面 .cp-field） */
 
 /* ---- 弹幕列表 ---- */
 
@@ -5187,7 +5188,9 @@ body {
   max-width: 100%;
 }
 
-/* ---- 点歌页：播放卡独占一行，下面左搜歌右队列 ---- */
+/* ---- 点歌页：播放卡独占一行，下面搜歌 / 点视频 / 设置依次往下排 ----
+   原来是左 1.3fr 右 1fr 两栏，右栏只有一个默认收起的折叠块，整条右边纯浪费。
+   改成单列之后右栏内容自然落到最底下，窄窗口也不用再单独收一档。 */
 
 .music-page {
   max-width: var(--cp-content-max);
@@ -5197,7 +5200,7 @@ body {
 
 .music-cols {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--cp-gap);
   align-items: start;
 }
@@ -5212,12 +5215,6 @@ body {
 /* 栏内已经有 gap 了，卡片之间不要再叠一层外边距 */
 .music-cols .card + .card {
   margin-top: 0;
-}
-
-@media (max-width: 1100px) {
-  .music-cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* 标签不许被挤成竖排：分组头里的操作区、徽章都按内容定宽 */
@@ -5305,7 +5302,8 @@ body {
   opacity: 0.72;
   transition:
     opacity var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
-    background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+    background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    transform var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short);
 }
 
 .hint__btn:hover,
@@ -5314,8 +5312,25 @@ body {
   background: var(--md-sys-color-surface-container-highest);
 }
 
+.hint__btn:active {
+  transform: scale(var(--md-sys-motion-press));
+}
+
+/* 气泡弹出来要有个来路：淡入 + 往上顶 4px。颜色/透明度类走不过冲的 effects 弹簧 */
+@keyframes hint-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .hint__pop {
   position: fixed;
+  animation: hint-pop var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short) both;
   z-index: 120;
   box-sizing: border-box;
   padding: 10px 12px;
@@ -5337,16 +5352,8 @@ body {
    下面几档按窗口宽度收留白、收导航栏、让设置行折行；矮屏单独一档把顶栏压矮，
    把高度让给内容。原则是：宁可折行换行，也不要把控件挤出卡片。 */
 
-/* ---- 浮动标签不许顶出输入框 ----
-   标签是绝对定位的，文字一长就顶出框的右边（实测能超出 10px ——
-   「底部居中顶部居中左上右上左下右下位置」这种长标签就是这么被切掉的）。
-   框住它，多出来的部分用省略号收尾。 */
-.field__label {
-  max-width: calc(100% - 16px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* 浮动标签超长时用省略号收尾：m3e 自己已经给 ::slotted([slot="label"]) 加了
+   nowrap + ellipsis，这里不用再压一道。 */
 
 /* ---- 歌词预览里的当前句不放大 ----
    放大 1.06 倍会让整行的盒子比歌词框宽 3%、顶出框外（自检记成溢出）。
@@ -5505,7 +5512,7 @@ body {
 
 /* ---- 极窄（480 左右）：导航栏只留图标，其余全收 ---- */
 @media (max-width: 600px) {
-  .fold__desc {
+  .cp-fold__desc {
     display: none;
   }
 
@@ -5628,18 +5635,19 @@ body {
   display: flex;
   gap: 20px;
   align-items: flex-start;
-  padding: 18px 20px;
+  /* 内边距收到 14/16：封面 196px 见方，四角要离卡片自己的 20dp 圆角远一点，
+     否则封面的圆角和卡片的圆角会挤在同一块弧线里（自检记成「嵌套圆角不匹配」）。 */
+  padding: 14px 16px;
   border-radius: var(--cp-radius-card);
   background: var(--md-sys-color-surface-container-low);
-  border: 1px solid var(--md-sys-color-outline-variant);
 }
 
 .player__cover {
   flex: 0 0 auto;
   width: 196px;
   height: 196px;
-  /* 光学圆角：外层 20dp、间距 20dp，嵌套的封面不能跟外层同半径 */
-  border-radius: var(--md-sys-shape-corner-medium);
+  /* 光学圆角：外层 20dp、间距 14dp，内层按「外圆角 − 间距」收到 8dp */
+  border-radius: var(--md-sys-shape-corner-small);
   background: var(--md-sys-color-surface-container-highest);
   display: grid;
   place-items: center;
@@ -5746,6 +5754,7 @@ body {
   cursor: pointer;
   transition:
     background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    filter var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
     transform var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-medium);
 }
 
@@ -5755,6 +5764,11 @@ body {
 
 .player__btn:active {
   transform: scale(var(--md-sys-motion-press));
+}
+
+.player__btn:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
 }
 
 .player__btn--main {
@@ -5798,7 +5812,7 @@ body {
 .player__lyric {
   margin-top: 2px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--md-sys-shape-corner-medium);
   background: var(--md-sys-color-surface-container-lowest);
   max-height: 132px;
   overflow: hidden;
@@ -6358,7 +6372,7 @@ body {
 /* 音色页那行摘要 */
 .voice-summary {
   padding: 10px 12px;
-  border-radius: 14px;
+  border-radius: var(--md-sys-shape-corner-medium);
   background: var(--md-sys-color-surface-container-high);
 }
 

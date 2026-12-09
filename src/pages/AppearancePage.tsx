@@ -1,7 +1,7 @@
 import React from 'react'
 import { api, AppConfig } from '../lib/api'
 import { PRESET_SEEDS } from '../lib/theme'
-import { Button, ButtonGroup, Row, SettingsGroup, Switch } from '../components/ui'
+import { Button, ButtonGroup, M3eField, Row, SettingsGroup, Switch } from '../components/ui'
 
 interface Props {
   config: AppConfig
@@ -47,15 +47,22 @@ export default function AppearancePage({ config, patch, notify }: Props) {
     <div className="section page-cols">
       <SettingsGroup icon="palette" title="主题">
         <div className="row">
-          <input
-            className="color-input"
-            type="color"
-            value={seed}
-            onChange={(e) => patch({ theme: { seed: e.target.value.toUpperCase() } })}
-          />
-          <div className="field is-floating" style={{ maxWidth: 160 }}>
+          <div className="cp-swatch">
+            <span className="cp-swatch__label">主题色</span>
             <input
-              className="field__input mono"
+              className="color-input"
+              type="color"
+              value={seed}
+              onChange={(e) => patch({ theme: { seed: e.target.value.toUpperCase() } })}
+            />
+          </div>
+          <M3eField style={{ maxWidth: 160 }}>
+            <label slot="label" htmlFor="theme-hex">
+              HEX
+            </label>
+            <input
+              id="theme-hex"
+              className="cp-field__control is-mono"
               value={hexDraft}
               spellCheck={false}
               onChange={(e) => {
@@ -68,8 +75,7 @@ export default function AppearancePage({ config, patch, notify }: Props) {
                 if (!/^#?[0-9a-fA-F]{6}$/.test(e.target.value.trim())) setHexDraft(seed)
               }}
             />
-            <label className="field__label">HEX</label>
-          </div>
+          </M3eField>
           <Button
             variant="outlined"
             small
