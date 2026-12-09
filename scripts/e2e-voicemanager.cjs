@@ -145,7 +145,7 @@ async function main() {
   const navOk = await run(
     win,
     `(() => {
-      const t = [...document.querySelectorAll('.nav-rail__item')].find((x) => (x.textContent || '').includes('音色'))
+      const t = document.querySelector('[data-nav="voices"]')
       if (!t) return false
       t.click()
       return true

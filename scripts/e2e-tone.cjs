@@ -172,7 +172,7 @@ async function main() {
       })()`)
 
     const ready = await waitFor(() =>
-      js(`(() => { const b = [...document.querySelectorAll('.nav-rail__item')].find((x) => x.textContent.trim() === '语音'); if (b) { b.click(); return true } return false })()`)
+      js(`(() => { const b = document.querySelector('[data-nav="voice"]'); if (b) { b.click(); return true } return false })()`)
         .then(() => js('Boolean(window.chatsparty && window.chatsparty.config)'))
         .catch(() => false),
     )

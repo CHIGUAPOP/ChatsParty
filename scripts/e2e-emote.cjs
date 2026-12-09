@@ -184,15 +184,13 @@ async function main() {
 
   console.log('[2] 界面：一条 [dog] 弹幕变成图片')
   // 渲染层是异步挂载的（配置拉回来之前只有一个「正在载入」），别在它还没画出来时就去点导航
-  await waitFor(async () => run(win, `document.querySelectorAll('.nav-rail__label').length > 0`), 15000)
+  await waitFor(async () => run(win, `document.querySelectorAll('[data-nav]').length > 0`), 15000)
   const clicked = await run(
     win,
     `(() => {
-      const labels = [...document.querySelectorAll('.nav-rail__label')]
-      const want = '弹幕'
-      const el = labels.find((x) => (x.textContent || '').trim() === want)
-      if (!el) return { ok: false, labels: labels.map((x) => (x.textContent || '').trim()) }
-      el.closest('button').click()
+      const el = document.querySelector('[data-nav="danmaku"]')
+      if (!el) return { ok: false }
+      el.click()
       return { ok: true }
     })()`,
   )

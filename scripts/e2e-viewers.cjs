@@ -217,8 +217,7 @@ async function main() {
 
     // 切到弹幕页（右侧栏在那儿）
     const nav = await js(`(() => {
-      const items = [...document.querySelectorAll('.nav-rail__item')]
-      const b = items.find((x) => x.textContent.includes('弹幕'))
+      const b = document.querySelector('[data-nav="danmaku"]')
       if (b) b.click()
       return Boolean(b)
     })()`)

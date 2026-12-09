@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, MusicState } from '../lib/api'
-import { Button, SettingsGroup, Row, Slider, Switch, TextField, TextArea, Select } from '../components/ui'
+import { Button, Collapsible, SettingsGroup, Row, Slider, Switch, TextField, TextArea, Select } from '../components/ui'
 import MusicWidget, { MUSIC_POS } from '../components/MusicWidget'
 import DanmakuPreview, { DANMAKU_OVERFLOW, DANMAKU_POS } from '../components/DanmakuPreview'
 import LyricPreview, { LYRIC_POS, LYRIC_LINE_OPTIONS } from '../components/LyricPreview'
@@ -226,36 +226,6 @@ export default function OverlayPage({ config, patch, notify }: Props) {
         </div>
       </SettingsGroup>
 
-      <SettingsGroup
-        icon="link" title="拆开用（推荐）"
-        desc="一块加一个「浏览器」源，各占一层。这样歌词、弹幕、点歌就是三个独立的东西：能各自拖动、各自缩放，还能单独加滤镜或调层级，互不牵连。位置在下面各自的设置里选，指的是「在这个源里的位置」。"
-        actions={
-          <Button variant="text" small onClick={() => api.overlay.open('lyric')} icon="link">
-            预览歌词源
-          </Button>
-        }
-      >
-        <div className="panel-src">
-          {PANEL_SOURCES.map((p) => (
-            <div className="panel-src__row" key={p.id}>
-              <span className="panel-src__name">{p.name}</span>
-              <span className="panel-src__hint">{p.hint}</span>
-              <code className="overlay-url panel-src__url">{panelUrl(p.id)}</code>
-              <Button variant="tonal" small onClick={() => copy(p.id, panelUrl(p.id))}>
-                {copied === p.id ? '已复制' : '复制'}
-              </Button>
-              <Button variant="text" small onClick={() => api.overlay.open(p.id)} icon="link">
-                打开
-              </Button>
-            </div>
-          ))}
-        </div>
-        <div className="tip" style={{ marginTop: 10 }}>
-          源还是建议先按画布尺寸（1920×1080）建，再用 OBS 的变换把这一块拖到想要的位置 ——
-          和原来那个「全部」的源看到的效果一模一样，只是这次能单独调了。
-          上面那个 {url} 仍然可用：一个源里三块齐全，还会自动避让。
-        </div>
-      </SettingsGroup>
 
       <SettingsGroup
         icon="desktop" title="大小"
@@ -289,6 +259,36 @@ export default function OverlayPage({ config, patch, notify }: Props) {
           <Button variant="text" small onClick={() => patch({ overlay: { scale: 100, fontSize: 100 } })} icon="refresh">
             恢复默认
           </Button>
+        </div>
+      </SettingsGroup>
+      <SettingsGroup
+        icon="link" title="拆开用（推荐）"
+        desc="一块加一个「浏览器」源，各占一层。这样歌词、弹幕、点歌就是三个独立的东西：能各自拖动、各自缩放，还能单独加滤镜或调层级，互不牵连。位置在下面各自的设置里选，指的是「在这个源里的位置」。"
+        actions={
+          <Button variant="text" small onClick={() => api.overlay.open('lyric')} icon="link">
+            预览歌词源
+          </Button>
+        }
+      >
+        <div className="panel-src">
+          {PANEL_SOURCES.map((p) => (
+            <div className="panel-src__row" key={p.id}>
+              <span className="panel-src__name">{p.name}</span>
+              <span className="panel-src__hint">{p.hint}</span>
+              <code className="overlay-url panel-src__url">{panelUrl(p.id)}</code>
+              <Button variant="tonal" small onClick={() => copy(p.id, panelUrl(p.id))}>
+                {copied === p.id ? '已复制' : '复制'}
+              </Button>
+              <Button variant="text" small onClick={() => api.overlay.open(p.id)} icon="link">
+                打开
+              </Button>
+            </div>
+          ))}
+        </div>
+        <div className="tip" style={{ marginTop: 10 }}>
+          源还是建议先按画布尺寸（1920×1080）建，再用 OBS 的变换把这一块拖到想要的位置 ——
+          和原来那个「全部」的源看到的效果一模一样，只是这次能单独调了。
+          上面那个 {url} 仍然可用：一个源里三块齐全，还会自动避让。
         </div>
       </SettingsGroup>
 
@@ -341,196 +341,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
           </div>
         </Row>
       </SettingsGroup>
-
-      <SettingsGroup
-        icon="music" title="点歌面板"
-        desc="画面上常驻显示「正在播放」和接下来的待播列表。一首歌都没有时整块自动隐藏，不会在画面上留空框。"
-      >
-        <Row label="显示点歌面板">
-          <Switch value={o.showMusic !== false} onChange={(v) => patch({ overlay: { showMusic: v } })} />
-        </Row>
-        <Row label="位置" hint="挑一个不和弹幕打架的角">
-          <div style={{ width: 150 }}>
-            <Select
-              label="位置"
-              value={o.musicPos || 'tl'}
-              onChange={(v) => patch({ overlay: { musicPos: v } })}
-              options={MUSIC_POS}
-            />
-          </div>
-        </Row>
-        <Row label="待播显示条数" hint="设为 0 就只显示正在播放那一首">
-          <div style={{ width: 220 }}>
-            <Slider
-              value={o.musicQueueCount ?? 3}
-              min={0}
-              max={8}
-              step={1}
-              onChange={(v) => patch({ overlay: { musicQueueCount: v } })}
-              suffix=" 首"
-            />
-          </div>
-        </Row>
-
-        <div className="obs-preview" style={{ marginTop: 12 }}>
-          <span className="obs-preview__tag">效果预览</span>
-          <MusicWidget
-            state={music}
-            queueCount={o.musicQueueCount}
-            pos={o.musicPos || 'tl'}
-          />
-          {!music.current && music.items.length === 0 && (
-            <div className="obs-preview__off">还没有歌 —— 去「点歌」页加一首，或让观众在弹幕里发「点歌 歌名」</div>
-          )}
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup
-        icon="layers" title="歌词"
-        desc="当前这首歌的歌词会跟着播放进度滚动。纯音乐间奏没有歌词时这一块自动隐藏，不会在画面上留空白。"
-      >
-        <Row label="显示歌词">
-          <Switch value={o.showLyric !== false} onChange={(v) => patch({ overlay: { showLyric: v } })} />
-        </Row>
-        <Row label="位置" hint="默认底部居中，像字幕；也可以贴某一角">
-          <div style={{ width: 150 }}>
-            <Select
-              label="位置"
-              value={o.lyricPos || 'bc'}
-              onChange={(v) => patch({ overlay: { lyricPos: v } })}
-              options={LYRIC_POS}
-            />
-          </div>
-        </Row>
-        <Row label="同屏行数" hint="第一行是当前正在唱的，其余是提前预告">
-          <div style={{ width: 150 }}>
-            <Select
-              label="同屏行数"
-              value={String(o.lyricLines ?? 2)}
-              onChange={(v) => patch({ overlay: { lyricLines: Number(v) } })}
-              options={LYRIC_LINE_OPTIONS}
-            />
-          </div>
-        </Row>
-
-        <div className="obs-preview" style={{ marginTop: 12 }}>
-          <span className="obs-preview__tag">效果预览</span>
-          <LyricPreview pos={o.lyricPos} lines={o.lyricLines} />
-        </div>
-        <div className="tip" style={{ marginTop: 8 }}>
-          预览只示意位置与对齐，不含「界面大小 / 字体大小」的缩放 —— 那两个要在 OBS 里看真实画面。
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup
-        icon="voice" title="音色选择面板"
-        desc="观众发「#音色列表 关键词」时，把候选连同信息摆到画面上供他挑；他再发「#绑定 2」，第 2 条就会被标出来。"
-      >
-        <Row label="显示选择面板">
-          <Switch value={o.showVoicePick !== false} onChange={(v) => patch({ overlay: { showVoicePick: v } })} />
-        </Row>
-        <Row label="位置" hint="挑一个不和弹幕、歌词打架的角">
-          <div style={{ width: 150 }}>
-            <Select
-              label="位置"
-              value={o.voicePickPos || 'tr'}
-              onChange={(v) => patch({ overlay: { voicePickPos: v } })}
-              options={PICK_POS}
-            />
-          </div>
-        </Row>
-        <Row label="最多列几条" hint="列太多会顶掉弹幕那一段；序号小的永远在前面">
-          <div style={{ width: 150 }}>
-            <Select
-              label="最多列几条"
-              value={String(o.voicePickHits ?? 4)}
-              onChange={(v) => patch({ overlay: { voicePickHits: Number(v) } })}
-              options={PICK_HIT_OPTIONS}
-            />
-          </div>
-        </Row>
-        <Row label="每条显示时长" hint="到点自动消失。同时有好几个人在选就按这个时长排队一个个放，不会互相盖住">
-          <div style={{ width: 220 }}>
-            <Slider
-              value={Math.round((o.voicePickTtlMs ?? 8000) / 1000)}
-              min={3}
-              max={30}
-              step={1}
-              onChange={(v) => patch({ overlay: { voicePickTtlMs: v * 1000 } })}
-              suffix=" 秒"
-            />
-          </div>
-        </Row>
-
-        <div className="obs-preview" style={{ marginTop: 12 }}>
-          <span className="obs-preview__tag">效果预览</span>
-          <VoicePickPreview pos={o.voicePickPos} hits={o.voicePickHits} />
-        </div>
-        <div className="tip" style={{ marginTop: 8 }}>
-          一次只显示一个人。后面还排着队时面板底下会写「还有 N 位在等」，倒计时条走完就换下一位。
-          关掉它，主播端的一切照旧，只是不往画面上推了。
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup
-        icon="users" title="在线观众（在线榜）"
-        desc="把观众榜常驻到画面上。榜单是两份合起来的：高能榜（在线且有过互动，有贡献值和名次）和在线用户（人在房间里就算，排名栏显示「-」）。合成之后仍然不等于观看人数 —— 挂着一直不动的纯潜水观众两边都不出现，榜上人数比实际观看人数少得多，别把它当在线人数用。"
-      >
-        <Row label="显示观众面板">
-          <Switch value={o.showViewers !== false} onChange={(v) => patch({ overlay: { showViewers: v } })} />
-        </Row>
-        <Row label="位置" hint="挑一个不和弹幕、歌词打架的角">
-          <div style={{ width: 150 }}>
-            <Select
-              label="位置"
-              value={o.viewersPos || 'bl'}
-              onChange={(v) => patch({ overlay: { viewersPos: v } })}
-              options={VIEWERS_POS}
-            />
-          </div>
-        </Row>
-        <Row label="列几个人" hint="榜单最多能翻到 100 人，画面上一屏放不下就少列几个">
-          <div style={{ width: 150 }}>
-            <Select
-              label="列几个人"
-              value={String(o.viewersCount ?? 5)}
-              onChange={(v) => patch({ overlay: { viewersCount: Number(v) } })}
-              options={VIEWERS_COUNT_OPTIONS}
-            />
-          </div>
-        </Row>
-        <Row label="自动刷新" hint="连上直播间之后按下面的间隔去拉一次榜">
-          <Switch
-            value={config.viewers?.enabled !== false}
-            onChange={(v) => patch({ viewers: { enabled: v } })}
-          />
-        </Row>
-        <Row label="刷新间隔" hint="接口有风控（-352），短于 10 秒会被自动抬回来">
-          <div style={{ width: 220 }}>
-            <Slider
-              value={Math.round((config.viewers?.intervalMs ?? 20000) / 1000)}
-              min={10}
-              max={300}
-              step={10}
-              onChange={(v) => patch({ viewers: { intervalMs: v * 1000 } })}
-              suffix=" 秒"
-            />
-          </div>
-        </Row>
-
-        <div className="obs-preview" style={{ marginTop: 12 }}>
-          <span className="obs-preview__tag">效果预览</span>
-          <ViewersPreview pos={o.viewersPos} count={o.viewersCount} />
-        </div>
-        <div className="tip" style={{ marginTop: 8 }}>
-          榜上没人（没连直播间、或者房间还没人互动）时整块自动隐藏，不会在画面上留空框。
-          弹幕页右侧也能随时看到同一份名单。
-        </div>
-      </SettingsGroup>
-
       <SettingsGroup
         icon="video" title="画面适配"
         desc="OBS 浏览器源的宽高不一定是 16:9。拖成一条窄竖带时，弹幕、点歌面板、歌词、音色面板会各占一段、互不遮挡。"
+        wide
       >
         <Row label="自动避让" hint="按你选的位置摆好之后实测各块占位，同一侧真的挨在一起才上下叠开；宽画面下不动任何东西">
           <Switch value={o.autoLayout !== false} onChange={(v) => patch({ overlay: { autoLayout: v } })} />
@@ -541,41 +355,232 @@ export default function OverlayPage({ config, patch, notify }: Props) {
         </div>
       </SettingsGroup>
 
-      <SettingsGroup icon="palette" title="样式">
-        <div className="grid">
-          <Select
-            label="字体"
-            value={o.fontFamily}
-            onChange={(v) => patch({ overlay: { fontFamily: v } })}
-            options={[
-              { value: 'system-ui, "Microsoft YaHei", sans-serif', label: '系统默认' },
-              { value: '"Microsoft YaHei", sans-serif', label: '微软雅黑' },
-              { value: '"PingFang SC", sans-serif', label: '苹方' },
-              { value: '"Source Han Sans SC", sans-serif', label: '思源黑体' },
-            ]}
-          />
-          <div className="field is-floating">
-            <input
-              className="color-input"
-              type="color"
-              value={o.accent}
-              onChange={(e) => patch({ overlay: { accent: e.target.value.toUpperCase() } })}
+      <Collapsible icon="music" title="画面里还能放什么" desc="点歌面板、歌词、音色选择面板、在线观众">
+        <SettingsGroup
+          icon="music" title="点歌面板"
+          desc="画面上常驻显示「正在播放」和接下来的待播列表。一首歌都没有时整块自动隐藏，不会在画面上留空框。"
+        >
+          <Row label="显示点歌面板">
+            <Switch value={o.showMusic !== false} onChange={(v) => patch({ overlay: { showMusic: v } })} />
+          </Row>
+          <Row label="位置" hint="挑一个不和弹幕打架的角">
+            <div style={{ width: 150 }}>
+              <Select
+                label="位置"
+                value={o.musicPos || 'tl'}
+                onChange={(v) => patch({ overlay: { musicPos: v } })}
+                options={MUSIC_POS}
+              />
+            </div>
+          </Row>
+          <Row label="待播显示条数" hint="设为 0 就只显示正在播放那一首">
+            <div style={{ width: 220 }}>
+              <Slider
+                value={o.musicQueueCount ?? 3}
+                min={0}
+                max={8}
+                step={1}
+                onChange={(v) => patch({ overlay: { musicQueueCount: v } })}
+                suffix=" 首"
+              />
+            </div>
+          </Row>
+
+          <div className="obs-preview" style={{ marginTop: 12 }}>
+            <span className="obs-preview__tag">效果预览</span>
+            <MusicWidget
+              state={music}
+              queueCount={o.musicQueueCount}
+              pos={o.musicPos || 'tl'}
             />
-            <label className="field__label">强调色</label>
+            {!music.current && music.items.length === 0 && (
+              <div className="obs-preview__off">还没有歌 —— 去「点歌」页加一首，或让观众在弹幕里发「点歌 歌名」</div>
+            )}
           </div>
-        </div>
-        <div style={{ marginTop: 16 }}>
-          <TextArea
-            label="自定义 CSS"
-            value={o.customCss}
-            onChange={(v) => patch({ overlay: { customCss: v } })}
-            rows={4}
-          />
-        </div>
-        <div className="tip" style={{ marginTop: 12 }}>
-          例子：<span className="mono">.cp-item {'{'} font-size: 20px; {'}'}</span>
-        </div>
-      </SettingsGroup>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="layers" title="歌词"
+          desc="当前这首歌的歌词会跟着播放进度滚动。纯音乐间奏没有歌词时这一块自动隐藏，不会在画面上留空白。"
+        >
+          <Row label="显示歌词">
+            <Switch value={o.showLyric !== false} onChange={(v) => patch({ overlay: { showLyric: v } })} />
+          </Row>
+          <Row label="位置" hint="默认底部居中，像字幕；也可以贴某一角">
+            <div style={{ width: 150 }}>
+              <Select
+                label="位置"
+                value={o.lyricPos || 'bc'}
+                onChange={(v) => patch({ overlay: { lyricPos: v } })}
+                options={LYRIC_POS}
+              />
+            </div>
+          </Row>
+          <Row label="同屏行数" hint="第一行是当前正在唱的，其余是提前预告">
+            <div style={{ width: 150 }}>
+              <Select
+                label="同屏行数"
+                value={String(o.lyricLines ?? 2)}
+                onChange={(v) => patch({ overlay: { lyricLines: Number(v) } })}
+                options={LYRIC_LINE_OPTIONS}
+              />
+            </div>
+          </Row>
+
+          <div className="obs-preview" style={{ marginTop: 12 }}>
+            <span className="obs-preview__tag">效果预览</span>
+            <LyricPreview pos={o.lyricPos} lines={o.lyricLines} />
+          </div>
+          <div className="tip" style={{ marginTop: 8 }}>
+            预览只示意位置与对齐，不含「界面大小 / 字体大小」的缩放 —— 那两个要在 OBS 里看真实画面。
+          </div>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="voice" title="音色选择面板"
+          desc="观众发「#音色列表 关键词」时，把候选连同信息摆到画面上供他挑；他再发「#绑定 2」，第 2 条就会被标出来。"
+        >
+          <Row label="显示选择面板">
+            <Switch value={o.showVoicePick !== false} onChange={(v) => patch({ overlay: { showVoicePick: v } })} />
+          </Row>
+          <Row label="位置" hint="挑一个不和弹幕、歌词打架的角">
+            <div style={{ width: 150 }}>
+              <Select
+                label="位置"
+                value={o.voicePickPos || 'tr'}
+                onChange={(v) => patch({ overlay: { voicePickPos: v } })}
+                options={PICK_POS}
+              />
+            </div>
+          </Row>
+          <Row label="最多列几条" hint="列太多会顶掉弹幕那一段；序号小的永远在前面">
+            <div style={{ width: 150 }}>
+              <Select
+                label="最多列几条"
+                value={String(o.voicePickHits ?? 4)}
+                onChange={(v) => patch({ overlay: { voicePickHits: Number(v) } })}
+                options={PICK_HIT_OPTIONS}
+              />
+            </div>
+          </Row>
+          <Row label="每条显示时长" hint="到点自动消失。同时有好几个人在选就按这个时长排队一个个放，不会互相盖住">
+            <div style={{ width: 220 }}>
+              <Slider
+                value={Math.round((o.voicePickTtlMs ?? 8000) / 1000)}
+                min={3}
+                max={30}
+                step={1}
+                onChange={(v) => patch({ overlay: { voicePickTtlMs: v * 1000 } })}
+                suffix=" 秒"
+              />
+            </div>
+          </Row>
+
+          <div className="obs-preview" style={{ marginTop: 12 }}>
+            <span className="obs-preview__tag">效果预览</span>
+            <VoicePickPreview pos={o.voicePickPos} hits={o.voicePickHits} />
+          </div>
+          <div className="tip" style={{ marginTop: 8 }}>
+            一次只显示一个人。后面还排着队时面板底下会写「还有 N 位在等」，倒计时条走完就换下一位。
+            关掉它，主播端的一切照旧，只是不往画面上推了。
+          </div>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="users" title="在线观众（在线榜）"
+          desc="把观众榜常驻到画面上。榜单是两份合起来的：高能榜（在线且有过互动，有贡献值和名次）和在线用户（人在房间里就算，排名栏显示「-」）。合成之后仍然不等于观看人数 —— 挂着一直不动的纯潜水观众两边都不出现，榜上人数比实际观看人数少得多，别把它当在线人数用。"
+        >
+          <Row label="显示观众面板">
+            <Switch value={o.showViewers !== false} onChange={(v) => patch({ overlay: { showViewers: v } })} />
+          </Row>
+          <Row label="位置" hint="挑一个不和弹幕、歌词打架的角">
+            <div style={{ width: 150 }}>
+              <Select
+                label="位置"
+                value={o.viewersPos || 'bl'}
+                onChange={(v) => patch({ overlay: { viewersPos: v } })}
+                options={VIEWERS_POS}
+              />
+            </div>
+          </Row>
+          <Row label="列几个人" hint="榜单最多能翻到 100 人，画面上一屏放不下就少列几个">
+            <div style={{ width: 150 }}>
+              <Select
+                label="列几个人"
+                value={String(o.viewersCount ?? 5)}
+                onChange={(v) => patch({ overlay: { viewersCount: Number(v) } })}
+                options={VIEWERS_COUNT_OPTIONS}
+              />
+            </div>
+          </Row>
+          <Row label="自动刷新" hint="连上直播间之后按下面的间隔去拉一次榜">
+            <Switch
+              value={config.viewers?.enabled !== false}
+              onChange={(v) => patch({ viewers: { enabled: v } })}
+            />
+          </Row>
+          <Row label="刷新间隔" hint="接口有风控（-352），短于 10 秒会被自动抬回来">
+            <div style={{ width: 220 }}>
+              <Slider
+                value={Math.round((config.viewers?.intervalMs ?? 20000) / 1000)}
+                min={10}
+                max={300}
+                step={10}
+                onChange={(v) => patch({ viewers: { intervalMs: v * 1000 } })}
+                suffix=" 秒"
+              />
+            </div>
+          </Row>
+
+          <div className="obs-preview" style={{ marginTop: 12 }}>
+            <span className="obs-preview__tag">效果预览</span>
+            <ViewersPreview pos={o.viewersPos} count={o.viewersCount} />
+          </div>
+          <div className="tip" style={{ marginTop: 8 }}>
+            榜上没人（没连直播间、或者房间还没人互动）时整块自动隐藏，不会在画面上留空框。
+            弹幕页右侧也能随时看到同一份名单。
+          </div>
+        </SettingsGroup>
+      </Collapsible>
+
+
+      <Collapsible icon="palette" title="叠加层的样式" desc="字体、圆角、配色">
+        <SettingsGroup icon="palette" title="样式">
+          <div className="grid">
+            <Select
+              label="字体"
+              value={o.fontFamily}
+              onChange={(v) => patch({ overlay: { fontFamily: v } })}
+              options={[
+                { value: 'system-ui, "Microsoft YaHei", sans-serif', label: '系统默认' },
+                { value: '"Microsoft YaHei", sans-serif', label: '微软雅黑' },
+                { value: '"PingFang SC", sans-serif', label: '苹方' },
+                { value: '"Source Han Sans SC", sans-serif', label: '思源黑体' },
+              ]}
+            />
+            <div className="field is-floating">
+              <input
+                className="color-input"
+                type="color"
+                value={o.accent}
+                onChange={(e) => patch({ overlay: { accent: e.target.value.toUpperCase() } })}
+              />
+              <label className="field__label">强调色</label>
+            </div>
+          </div>
+          <div style={{ marginTop: 16 }}>
+            <TextArea
+              label="自定义 CSS"
+              value={o.customCss}
+              onChange={(v) => patch({ overlay: { customCss: v } })}
+              rows={4}
+            />
+          </div>
+          <div className="tip" style={{ marginTop: 12 }}>
+            例子：<span className="mono">.cp-item {'{'} font-size: 20px; {'}'}</span>
+          </div>
+        </SettingsGroup>
+      </Collapsible>
     </div>
   )
 }

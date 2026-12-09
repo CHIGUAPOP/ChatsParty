@@ -2,6 +2,7 @@ import React from 'react'
 import { api, AppConfig, TtsCacheInfo } from '../lib/api'
 import {
   Button,
+  Collapsible,
   SettingsGroup, Chip,
   Row,
   Select,
@@ -311,49 +312,6 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         )}
       </SettingsGroup>
-
-      <SettingsGroup
-        icon="vol" title="语速与语气"
-        desc={hideStyle ? '这个提供方不支持风格指令，用语速调' : '一句话告诉模型用什么语气念'}
-        help={hideStyle ? undefined : '风格指令会作为 user 消息传给模型，用来控制语气、语速、情绪。'}
-      >
-        <Row label={`语速 ${(Number(t.speed) || 1).toFixed(2)}×`} hint="1.00 为正常语速">
-          <div style={{ width: 200 }}>
-            <Slider
-              value={Number(t.speed) || 1}
-              min={0.5}
-              max={2}
-              step={0.05}
-              onChange={(v) => set('speed', v)}
-            />
-          </div>
-        </Row>
-        {supportsPitch && (
-          <Row label={`音高 ${t.pitch || '+0Hz'}`} hint="只有 Edge 朗读和系统语音认这个">
-            <div style={{ width: 200 }}>
-              <Slider
-                value={parseHz(t.pitch)}
-                min={-20}
-                max={20}
-                step={1}
-                suffix=" Hz"
-                onChange={(v) => set('pitch', `${v >= 0 ? '+' : '-'}${Math.abs(v)}Hz`)}
-              />
-            </div>
-          </Row>
-        )}
-        {!hideStyle && (
-          <>
-            <div style={{ marginTop: 16 }}>
-              <TextArea label="风格指令" value={t.stylePrompt} onChange={(v) => set('stylePrompt', v)} rows={3} />
-            </div>
-            <div className="tip" style={{ marginTop: 12 }}>
-              文本里也能写 <span className="mono">（开心 语速稍快）</span>、<span className="mono">（东北话）</span> 这样的标签。
-            </div>
-          </>
-        )}
-      </SettingsGroup>
-
       <SettingsGroup icon="check" title="开关">
         <Row label="启用语音播报">
           <Switch value={t.enabled} onChange={(v) => set('enabled', v)} />
@@ -397,257 +355,302 @@ export default function VoicePage({ config, patch, notify }: Props) {
         </Row>
       </SettingsGroup>
 
-      <SettingsGroup icon="stop" title="节流与过滤">
-        <Row label="音量">
-          <div style={{ width: 200 }}>
-            <VolumeSlider value={t.volume} onChange={(v) => set('volume', v)} />
-          </div>
-        </Row>
-        <Row label="单条最大字数">
-          <div style={{ width: 200 }}>
-            <Slider value={t.maxLength} min={10} max={200} step={5} onChange={(v) => set('maxLength', v)} suffix=" 字" />
-          </div>
-        </Row>
-        <Row label="两条播报最小间隔">
-          <div style={{ width: 200 }}>
-            <Slider
-              value={t.minIntervalMs}
-              min={0}
-              max={5000}
-              step={100}
-              onChange={(v) => set('minIntervalMs', v)}
-              suffix=" ms"
-            />
-          </div>
-        </Row>
-        <Row label="同一用户冷却时间" hint="防止同一个人刷屏刷爆语音">
-          <div style={{ width: 200 }}>
-            <Slider
-              value={t.perUserCooldownMs}
-              min={0}
-              max={60000}
-              step={1000}
-              onChange={(v) => set('perUserCooldownMs', v)}
-              suffix=" ms"
-            />
-          </div>
-        </Row>
-        <Row label="20 秒内重复内容合并" hint="弹幕刷屏时只念一次">
-          <Switch value={t.mergeDuplicate} onChange={(v) => set('mergeDuplicate', v)} />
-        </Row>
-        <div style={{ marginTop: 16 }}>
-          <TextArea
-            label="屏蔽词（逗号或换行分隔）"
-            value={t.blockWords}
-            onChange={(v) => set('blockWords', v)}
-            rows={2}
-          />
-        </div>
-      </SettingsGroup>
-
       <SettingsGroup
-        icon="skip" title="队列堆积时加速朗读"
-        desc="待念的攒到设定条数就快放"
-        help="弹幕刷起来时播报是追不上的：一条念完要几秒，等念到的时候那句话早就滚过去了。待念的攒到设定条数就按下面的倍率快放，读完再等一会儿没人说话才回原速。改的是播放速度，不是合成的语速 —— 音色不变，也不会升调。"
+        icon="vol" title="语速与语气"
+        desc={hideStyle ? '这个提供方不支持风格指令，用语速调' : '一句话告诉模型用什么语气念'}
+        help={hideStyle ? undefined : '风格指令会作为 user 消息传给模型，用来控制语气、语速、情绪。'}
       >
-        <Row label="启用" hint="关掉就永远按原语速念">
-          <Switch value={cu.enabled} onChange={(v) => setCatchUp({ enabled: v })} />
-        </Row>
-        <Row label={`堆到 ${cu.threshold} 条开始加速`} hint="含正在念的那一条">
+        <Row label={`语速 ${(Number(t.speed) || 1).toFixed(2)}×`} hint="1.00 为正常语速">
           <div style={{ width: 200 }}>
             <Slider
-              value={cu.threshold}
-              min={2}
-              max={20}
-              step={1}
-              onChange={(v) => setCatchUp({ threshold: v })}
-              suffix=" 条"
-            />
-          </div>
-        </Row>
-        <Row label={`加速倍率 ${cu.rate.toFixed(2)}×`} hint="只加快播放，音调不变">
-          <div style={{ width: 200 }}>
-            <Slider
-              value={cu.rate}
-              min={1}
-              max={2.5}
+              value={Number(t.speed) || 1}
+              min={0.5}
+              max={2}
               step={0.05}
-              onChange={(v) => setCatchUp({ rate: v })}
+              onChange={(v) => set('speed', v)}
             />
           </div>
         </Row>
-        <Row label={`读完后再等 ${cu.holdSec} 秒`} hint="这段时间内没有新的要念，才切回原速">
-          <div style={{ width: 200 }}>
-            <Slider
-              value={cu.holdSec}
-              min={0}
-              max={120}
-              step={5}
-              onChange={(v) => setCatchUp({ holdSec: v })}
-              suffix=" 秒"
-            />
-          </div>
-        </Row>
-      </SettingsGroup>
-
-      <SettingsGroup
-        icon="chat" title="纯标点弹幕念成语气词"
-        desc="整条只有符号的弹幕，换成语气词再念"
-        help="观众只发一个「？」「！」「…」时，TTS 念出来基本是静音 —— 他发了，直播间却没听到。按符号换成一句对应语气的语气词再念：原文没有实词，所以这不是替他加话，只是把他本来就有的语气说出口。"
-        actions={<Chip>{ij.tones.trim() ? '自定义词表' : '内置默认'}</Chip>}
-      >
-        <Row label="启用" hint="只管整条只有符号的弹幕">
-          <Switch value={ij.enabled !== false} onChange={(v) => setInterjection({ enabled: v })} />
-        </Row>
-        <Row label="省略号也念（呃…）" hint="关掉的话「…」保持静音 —— 无语就是无语">
-          <Switch value={ij.ellipsis === true} onChange={(v) => setInterjection({ ellipsis: v })} />
-        </Row>
-        <div style={{ marginTop: 8 }}>
-          <ToneTableEditor
-            tones={ij.tones}
-            builtin={t.interjection?.builtinTones || ''}
-            ellipsis={ij.ellipsis}
-            onChange={(v) => setInterjection({ tones: v })}
-          />
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup
-        icon="refresh" title="自动换嗓子，别让直播间静音"
-        desc="在线语音这一句没合成出来，就换免费嗓子念完"
-        help="在线语音（Fish / MiMo / OpenAI）这一句没合成出来 —— 超时、断网、额度用完、平台自己出错 —— 就换下面这个免费嗓子把这句念完。Key 填错或没权限（401/403）不换：那是配置错了，悄悄换掉的话你永远发现不了自己填的 Key 是坏的。"
-      >
-        <Row label="启用" hint="只管平台临时抽风；配置错误照样报错">
-          <Switch value={fb.enabled !== false} onChange={(v) => setFallback({ enabled: v })} />
-        </Row>
-        <div className="grid" style={{ marginTop: 8 }}>
-          <Select
-            label="备用嗓子"
-            value={fb.provider === 'system' ? 'system' : 'edge'}
-            onChange={(v) =>
-              setFallback({
-                provider: v,
-                // 系统语音的音色是本机装的，这里给不了列表 —— 换过去就交给系统默认
-                voice: v === 'system' ? '' : fb.voice || 'zh-CN-XiaoxiaoNeural' })
-            }
-            options={[
-              { value: 'edge', label: 'Edge 朗读（免费 · 免密钥）' },
-              { value: 'system', label: '系统语音（本地 · 离线）' },
-            ]}
-          />
-          {fb.provider !== 'system' && (
-            <Select
-              label="备用音色"
-              value={fb.voice || 'zh-CN-XiaoxiaoNeural'}
-              onChange={(v) => setFallback({ voice: v })}
-              options={(providers.edge?.voices || []).map((v: any) => ({ value: v.id, label: v.label }))}
-            />
-          )}
-        </div>
-        <Row
-          label={`冷却 ${Math.round((fb.cooldownMs || 0) / MINUTE)} 分钟`}
-          hint="冷却期内直接走备用嗓子"
-          help="这段时间里直接走备用嗓子，不再去撞那个抽风的平台 —— 否则每条弹幕都要先卡满一次超时才降级。冷却结束会自动回去试一次，通了就换回来。"
-        >
-          <div style={{ width: 200 }}>
-            <Slider
-              value={Math.round((fb.cooldownMs || 0) / MINUTE)}
-              min={1}
-              max={30}
-              step={1}
-              onChange={(v) => setFallback({ cooldownMs: v * MINUTE })}
-              suffix=" 分钟"
-            />
-          </div>
-        </Row>
-      </SettingsGroup>
-
-      <SettingsGroup
-        icon="layers" title="重复的话不再重复合成"
-        desc="同一句话合成一次，之后直接播本地那份"
-        help="同一套音色 + 同一句话，第一次生成后存到本机；保留时长内再遇到就直接播本地那份，不再向服务请求。每命中一次就刷新保存时间 —— 常说的话会一直续期，没人再说的话自然过期。"
-        actions={
-          <div className="row" style={{ gap: 8 }}>
-            <Button variant="text" small onClick={pruneCache} icon="refresh">
-              清理过期
-            </Button>
-            <Button variant="tonal" small onClick={clearCache} icon="delete">
-              清空
-            </Button>
-          </div>
-        }
-      >
-        <Row label="启用缓存" hint="关掉后不再读写，已存的不会自动删">
-          <Switch value={cache.enabled !== false} onChange={(v) => patchCache({ enabled: v })} />
-        </Row>
-
-        <div className="grid" style={{ marginTop: 12 }}>
-          <TextField
-            label="保留时长"
-            value={ttlDraft.value}
-            onChange={ttlDraft.onChange}
-            onBlur={ttlDraft.onBlur}
-            mono
-          />
-          <Select
-            label="单位"
-            value={ttlUnit}
-            onChange={(v) => {
-              setTtlUnit(v)
-              patchCache({ ttlMs: joinDuration(Number(ttlDraft.value) || 1, v) })
-            }}
-            options={[
-              { value: 'minute', label: '分钟' },
-              { value: 'hour', label: '小时' },
-              { value: 'day', label: '天' },
-            ]}
-          />
-        </div>
-
-        <Row label={`容量上限 ${cache.maxMB || 0} MB`} hint="装满了从「最久没人说过」的那句开始删">
-          <div style={{ width: 200 }}>
-            <Slider
-              value={cache.maxMB || 0}
-              min={20}
-              max={1024}
-              step={20}
-              suffix=" MB"
-              onChange={(v) => patchCache({ maxMB: v })}
-            />
-          </div>
-        </Row>
-
-        <div className="tip" style={{ marginTop: 12 }}>
-          {cacheInfo ? (
-            <>
-              已存 <span className="mono">{cacheInfo.entries}</span> 条 · 占用{' '}
-              <span className="mono">{fmtBytes(cacheInfo.bytes)}</span> · 累计省下{' '}
-              <span className="mono">{cacheInfo.hits}</span> 次合成
-              {cacheInfo.putCount ? ` · 生成过 ${cacheInfo.putCount} 条` : ''}
-              {cacheInfo.enabled === false ? ' · 当前已停用' : ''}
-            </>
-          ) : (
-            '正在读取缓存状态…'
-          )}
-        </div>
-        <div className="row__hint" style={{ marginTop: 8 }}>
-          存在本机（{cacheInfo?.dir || 'userData/tts-cache'}），不上传。
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup
-        icon="users" title="这里配的是默认音色"
-        desc="所有人共用；观众自己的音色去「音色」页配"
-        help="所有人共用。要让不同观众用不同音色说话，去「音色」页注册，观众自己在弹幕里挑。流程：音色页搜一个平台音色 → 点注册 → 观众弹幕发 #音色列表 关键词 搜索、#绑定 序号 选定，也可以发 #设计 温柔的御姐音 用文字现场造一个。发 #删除音色 恢复默认。命令前缀和粉丝牌门槛都在音色页改。"
-      >
-        <div className="tip">
-          观众发 <span className="mono">#音色列表</span> 搜索、<span className="mono">#绑定 序号</span> 选定、<span className="mono">#设计 温柔的御姐音</span> 现场造一个。
-        </div>
+        {supportsPitch && (
+          <Row label={`音高 ${t.pitch || '+0Hz'}`} hint="只有 Edge 朗读和系统语音认这个">
+            <div style={{ width: 200 }}>
+              <Slider
+                value={parseHz(t.pitch)}
+                min={-20}
+                max={20}
+                step={1}
+                suffix=" Hz"
+                onChange={(v) => set('pitch', `${v >= 0 ? '+' : '-'}${Math.abs(v)}Hz`)}
+              />
+            </div>
+          </Row>
+        )}
+        {!hideStyle && (
+          <>
+            <div style={{ marginTop: 16 }}>
+              <TextArea label="风格指令" value={t.stylePrompt} onChange={(v) => set('stylePrompt', v)} rows={3} />
+            </div>
+            <div className="tip" style={{ marginTop: 12 }}>
+              文本里也能写 <span className="mono">（开心 语速稍快）</span>、<span className="mono">（东北话）</span> 这样的标签。
+            </div>
+          </>
+        )}
       </SettingsGroup>
 
       <SettingsGroup icon="power" title="当前状态">
         <div className="row__hint">{state ? `正在${state === 'loading' ? '合成' : '播放'}…` : '空闲'}</div>
       </SettingsGroup>
+
+      <Collapsible icon="stop" title="更多朗读规则" desc="节流、队列加速、语气词、换嗓子、重复去重">
+        <SettingsGroup icon="stop" title="节流与过滤">
+          <Row label="音量">
+            <div style={{ width: 200 }}>
+              <VolumeSlider value={t.volume} onChange={(v) => set('volume', v)} />
+            </div>
+          </Row>
+          <Row label="单条最大字数">
+            <div style={{ width: 200 }}>
+              <Slider value={t.maxLength} min={10} max={200} step={5} onChange={(v) => set('maxLength', v)} suffix=" 字" />
+            </div>
+          </Row>
+          <Row label="两条播报最小间隔">
+            <div style={{ width: 200 }}>
+              <Slider
+                value={t.minIntervalMs}
+                min={0}
+                max={5000}
+                step={100}
+                onChange={(v) => set('minIntervalMs', v)}
+                suffix=" ms"
+              />
+            </div>
+          </Row>
+          <Row label="同一用户冷却时间" hint="防止同一个人刷屏刷爆语音">
+            <div style={{ width: 200 }}>
+              <Slider
+                value={t.perUserCooldownMs}
+                min={0}
+                max={60000}
+                step={1000}
+                onChange={(v) => set('perUserCooldownMs', v)}
+                suffix=" ms"
+              />
+            </div>
+          </Row>
+          <Row label="20 秒内重复内容合并" hint="弹幕刷屏时只念一次">
+            <Switch value={t.mergeDuplicate} onChange={(v) => set('mergeDuplicate', v)} />
+          </Row>
+          <div style={{ marginTop: 16 }}>
+            <TextArea
+              label="屏蔽词（逗号或换行分隔）"
+              value={t.blockWords}
+              onChange={(v) => set('blockWords', v)}
+              rows={2}
+            />
+          </div>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="skip" title="队列堆积时加速朗读"
+          desc="待念的攒到设定条数就快放"
+          help="弹幕刷起来时播报是追不上的：一条念完要几秒，等念到的时候那句话早就滚过去了。待念的攒到设定条数就按下面的倍率快放，读完再等一会儿没人说话才回原速。改的是播放速度，不是合成的语速 —— 音色不变，也不会升调。"
+        >
+          <Row label="启用" hint="关掉就永远按原语速念">
+            <Switch value={cu.enabled} onChange={(v) => setCatchUp({ enabled: v })} />
+          </Row>
+          <Row label={`堆到 ${cu.threshold} 条开始加速`} hint="含正在念的那一条">
+            <div style={{ width: 200 }}>
+              <Slider
+                value={cu.threshold}
+                min={2}
+                max={20}
+                step={1}
+                onChange={(v) => setCatchUp({ threshold: v })}
+                suffix=" 条"
+              />
+            </div>
+          </Row>
+          <Row label={`加速倍率 ${cu.rate.toFixed(2)}×`} hint="只加快播放，音调不变">
+            <div style={{ width: 200 }}>
+              <Slider
+                value={cu.rate}
+                min={1}
+                max={2.5}
+                step={0.05}
+                onChange={(v) => setCatchUp({ rate: v })}
+              />
+            </div>
+          </Row>
+          <Row label={`读完后再等 ${cu.holdSec} 秒`} hint="这段时间内没有新的要念，才切回原速">
+            <div style={{ width: 200 }}>
+              <Slider
+                value={cu.holdSec}
+                min={0}
+                max={120}
+                step={5}
+                onChange={(v) => setCatchUp({ holdSec: v })}
+                suffix=" 秒"
+              />
+            </div>
+          </Row>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="chat" title="纯标点弹幕念成语气词"
+          desc="整条只有符号的弹幕，换成语气词再念"
+          help="观众只发一个「？」「！」「…」时，TTS 念出来基本是静音 —— 他发了，直播间却没听到。按符号换成一句对应语气的语气词再念：原文没有实词，所以这不是替他加话，只是把他本来就有的语气说出口。"
+          actions={<Chip>{ij.tones.trim() ? '自定义词表' : '内置默认'}</Chip>}
+        >
+          <Row label="启用" hint="只管整条只有符号的弹幕">
+            <Switch value={ij.enabled !== false} onChange={(v) => setInterjection({ enabled: v })} />
+          </Row>
+          <Row label="省略号也念（呃…）" hint="关掉的话「…」保持静音 —— 无语就是无语">
+            <Switch value={ij.ellipsis === true} onChange={(v) => setInterjection({ ellipsis: v })} />
+          </Row>
+          <div style={{ marginTop: 8 }}>
+            <ToneTableEditor
+              tones={ij.tones}
+              builtin={t.interjection?.builtinTones || ''}
+              ellipsis={ij.ellipsis}
+              onChange={(v) => setInterjection({ tones: v })}
+            />
+          </div>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="refresh" title="自动换嗓子，别让直播间静音"
+          desc="在线语音这一句没合成出来，就换免费嗓子念完"
+          help="在线语音（Fish / MiMo / OpenAI）这一句没合成出来 —— 超时、断网、额度用完、平台自己出错 —— 就换下面这个免费嗓子把这句念完。Key 填错或没权限（401/403）不换：那是配置错了，悄悄换掉的话你永远发现不了自己填的 Key 是坏的。"
+        >
+          <Row label="启用" hint="只管平台临时抽风；配置错误照样报错">
+            <Switch value={fb.enabled !== false} onChange={(v) => setFallback({ enabled: v })} />
+          </Row>
+          <div className="grid" style={{ marginTop: 8 }}>
+            <Select
+              label="备用嗓子"
+              value={fb.provider === 'system' ? 'system' : 'edge'}
+              onChange={(v) =>
+                setFallback({
+                  provider: v,
+                  // 系统语音的音色是本机装的，这里给不了列表 —— 换过去就交给系统默认
+                  voice: v === 'system' ? '' : fb.voice || 'zh-CN-XiaoxiaoNeural' })
+              }
+              options={[
+                { value: 'edge', label: 'Edge 朗读（免费 · 免密钥）' },
+                { value: 'system', label: '系统语音（本地 · 离线）' },
+              ]}
+            />
+            {fb.provider !== 'system' && (
+              <Select
+                label="备用音色"
+                value={fb.voice || 'zh-CN-XiaoxiaoNeural'}
+                onChange={(v) => setFallback({ voice: v })}
+                options={(providers.edge?.voices || []).map((v: any) => ({ value: v.id, label: v.label }))}
+              />
+            )}
+          </div>
+          <Row
+            label={`冷却 ${Math.round((fb.cooldownMs || 0) / MINUTE)} 分钟`}
+            hint="冷却期内直接走备用嗓子"
+            help="这段时间里直接走备用嗓子，不再去撞那个抽风的平台 —— 否则每条弹幕都要先卡满一次超时才降级。冷却结束会自动回去试一次，通了就换回来。"
+          >
+            <div style={{ width: 200 }}>
+              <Slider
+                value={Math.round((fb.cooldownMs || 0) / MINUTE)}
+                min={1}
+                max={30}
+                step={1}
+                onChange={(v) => setFallback({ cooldownMs: v * MINUTE })}
+                suffix=" 分钟"
+              />
+            </div>
+          </Row>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="layers" title="重复的话不再重复合成"
+          desc="同一句话合成一次，之后直接播本地那份"
+          help="同一套音色 + 同一句话，第一次生成后存到本机；保留时长内再遇到就直接播本地那份，不再向服务请求。每命中一次就刷新保存时间 —— 常说的话会一直续期，没人再说的话自然过期。"
+          actions={
+            <div className="row" style={{ gap: 8 }}>
+              <Button variant="text" small onClick={pruneCache} icon="refresh">
+                清理过期
+              </Button>
+              <Button variant="tonal" small onClick={clearCache} icon="delete">
+                清空
+              </Button>
+            </div>
+          }
+        >
+          <Row label="启用缓存" hint="关掉后不再读写，已存的不会自动删">
+            <Switch value={cache.enabled !== false} onChange={(v) => patchCache({ enabled: v })} />
+          </Row>
+
+          <div className="grid" style={{ marginTop: 12 }}>
+            <TextField
+              label="保留时长"
+              value={ttlDraft.value}
+              onChange={ttlDraft.onChange}
+              onBlur={ttlDraft.onBlur}
+              mono
+            />
+            <Select
+              label="单位"
+              value={ttlUnit}
+              onChange={(v) => {
+                setTtlUnit(v)
+                patchCache({ ttlMs: joinDuration(Number(ttlDraft.value) || 1, v) })
+              }}
+              options={[
+                { value: 'minute', label: '分钟' },
+                { value: 'hour', label: '小时' },
+                { value: 'day', label: '天' },
+              ]}
+            />
+          </div>
+
+          <Row label={`容量上限 ${cache.maxMB || 0} MB`} hint="装满了从「最久没人说过」的那句开始删">
+            <div style={{ width: 200 }}>
+              <Slider
+                value={cache.maxMB || 0}
+                min={20}
+                max={1024}
+                step={20}
+                suffix=" MB"
+                onChange={(v) => patchCache({ maxMB: v })}
+              />
+            </div>
+          </Row>
+
+          <div className="tip" style={{ marginTop: 12 }}>
+            {cacheInfo ? (
+              <>
+                已存 <span className="mono">{cacheInfo.entries}</span> 条 · 占用{' '}
+                <span className="mono">{fmtBytes(cacheInfo.bytes)}</span> · 累计省下{' '}
+                <span className="mono">{cacheInfo.hits}</span> 次合成
+                {cacheInfo.putCount ? ` · 生成过 ${cacheInfo.putCount} 条` : ''}
+                {cacheInfo.enabled === false ? ' · 当前已停用' : ''}
+              </>
+            ) : (
+              '正在读取缓存状态…'
+            )}
+          </div>
+          <div className="row__hint" style={{ marginTop: 8 }}>
+            存在本机（{cacheInfo?.dir || 'userData/tts-cache'}），不上传。
+          </div>
+        </SettingsGroup>
+
+        <SettingsGroup
+          icon="users" title="这里配的是默认音色"
+          desc="所有人共用；观众自己的音色去「音色」页配"
+          help="所有人共用。要让不同观众用不同音色说话，去「音色」页注册，观众自己在弹幕里挑。流程：音色页搜一个平台音色 → 点注册 → 观众弹幕发 #音色列表 关键词 搜索、#绑定 序号 选定，也可以发 #设计 温柔的御姐音 用文字现场造一个。发 #删除音色 恢复默认。命令前缀和粉丝牌门槛都在音色页改。"
+        >
+          <div className="tip">
+            观众发 <span className="mono">#音色列表</span> 搜索、<span className="mono">#绑定 序号</span> 选定、<span className="mono">#设计 温柔的御姐音</span> 现场造一个。
+          </div>
+        </SettingsGroup>
+      </Collapsible>
+
     </div>
   )
 }

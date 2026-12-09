@@ -12,6 +12,8 @@ interface Props {
   notify: (m: string, e?: boolean) => void
   events: LiveEvent[]
   status: string
+  /** 去「画面 → 桌面浮窗」那一页。浮窗开关从发送设置里搬走了 */
+  onOpenFloatPage: () => void
 }
 
 const TYPE_LABEL: Record<string, { text: string; variant?: 'gift' | 'sc' | 'guard' }> = {
@@ -37,7 +39,7 @@ const FLOAT_PANELS: { id: FloatPanel; label: string }[] = [
   { id: 'music', label: '音乐控制台' },
 ]
 
-export default function DanmakuPage({ config, patch, notify, events, status }: Props) {
+export default function DanmakuPage({ config, patch, notify, events, status, onOpenFloatPage }: Props) {
   const [text, setText] = React.useState('')
   const [sending, setSending] = React.useState(false)
   const [showPanel, setShowPanel] = React.useState(false)
@@ -180,27 +182,18 @@ export default function DanmakuPage({ config, patch, notify, events, status }: P
                 <Switch value={autoScroll} onChange={(v) => patch({ danmaku: { autoScroll: v } })} />
               </div>
 
-              {/* 桌面浮窗的总开关都在这儿。平时各区域右上角的圆点就是单个的入口 */}
+              {/* 桌面浮窗的总开关搬到「画面 → 桌面浮窗」那一页了 ——
+                  发送设置是给弹幕用的，浮窗是画面输出的事，混在一起不好找。 */}
               <div className="composer-panel__divider">桌面浮窗</div>
-              {FLOAT_PANELS.map((p) => (
-                <div className="composer-panel__row" key={p.id}>
-                  <span className="composer-panel__label">{p.label}</span>
-                  <Switch
-                    value={floatOpened(p.id)}
-                    onChange={(v) => (v ? openFloat(p.id) : closeFloat(p.id))}
-                  />
-                </div>
-              ))}
-              <div className="composer-panel__row">
-                <span className="composer-panel__label">浮窗置顶（压在全屏游戏上面）</span>
-                <Switch
-                  value={floats?.alwaysOnTop !== false}
-                  onChange={(v) => patch({ float: { alwaysOnTop: v } })}
-                />
-              </div>
               <div className="composer-panel__hint">
                 每个区域右上角有条白色小横杠，点一下就把那一块弹出成浮窗；点浮窗右上角的 ×
-                （或点弹出的「收回」）就收回来。透明度和字体大小在浮窗右上角的设置里调。
+                （或点弹出的「收回」）就收回来。
+              </div>
+              <div className="row" style={{ marginTop: 10, gap: 10 }}>
+                <Button variant="tonal" small icon="panels" onClick={onOpenFloatPage}>
+                  浮窗开关与外观
+                </Button>
+                <span className="row__hint">在「画面 → 桌面浮窗」里</span>
               </div>
             </div>
           )}

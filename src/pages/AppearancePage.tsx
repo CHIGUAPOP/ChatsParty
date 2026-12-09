@@ -117,6 +117,7 @@ export default function AppearancePage({ config, patch, notify }: Props) {
         icon="desktop"
         title="窗口"
         desc="弹幕姬要一直挂着收弹幕、念弹幕、放点歌 —— 点×只是把窗口缩到任务栏，程序继续在后台跑。任务栏上的图标一直都在，鼠标移上去还有窗口缩略图，点一下就回来；要彻底退出，右键任务栏图标选「关闭窗口」。"
+        wide
       >
         <Row label="点×缩到任务栏，后台继续运行" hint="关掉的话，点×就是真的退出">
           <Switch

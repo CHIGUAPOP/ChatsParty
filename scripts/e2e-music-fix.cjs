@@ -339,7 +339,7 @@ async function main() {
   // 界面上也跟着换（渲染层确实收到了那一帧）
   await run(
     win,
-    `(() => { const t = [...document.querySelectorAll('.nav-rail__item')].find((x) => (x.textContent || '').includes('点歌')); if (t) t.click(); return Boolean(t) })()`,
+    `(() => { const t = document.querySelector('[data-nav="music"]'); if (t) t.click(); return Boolean(t) })()`,
   )
   await wait(900)
   const title = await run(

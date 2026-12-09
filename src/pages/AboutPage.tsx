@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, AppInfo, UpdateCheckResult } from '../lib/api'
-import { Button, Chip, Row, SettingsGroup, Switch } from '../components/ui'
+import { Button, Chip, Collapsible, Row, SettingsGroup, Switch } from '../components/ui'
 import appIcon from '../assets/icon.png'
 
 const REPO_URL = 'https://github.com/CHIGUAPOP/ChatsParty'
@@ -156,44 +156,46 @@ export default function AboutPage({ config, patch, notify }: Props) {
           </Row>
         </SettingsGroup>
 
-        <SettingsGroup icon="link" title="项目" desc="源码、更新记录和问题反馈都在 GitHub 上。">
-          <div className="about-link">
-            <span className="about-link__url" title={REPO_URL}>
-              github.com/{REPO_LABEL}
-            </span>
-            <span className="about-link__actions">
-              <Button small variant="tonal" icon="link" onClick={() => openExternal(REPO_URL)}>
-                打开项目页
-              </Button>
-              <Button small variant="text" onClick={() => copy(REPO_URL)}>
-                复制链接
-              </Button>
-            </span>
-          </div>
-          <p className="about-note">点「打开项目页」会用系统默认浏览器打开 {REPO_URL}</p>
-        </SettingsGroup>
+        <Collapsible icon="link" title="项目、运行环境与许可" desc="仓库地址、版本信息、开源许可">
+          <SettingsGroup icon="link" title="项目" desc="源码、更新记录和问题反馈都在 GitHub 上。">
+            <div className="about-link">
+              <span className="about-link__url" title={REPO_URL}>
+                github.com/{REPO_LABEL}
+              </span>
+              <span className="about-link__actions">
+                <Button small variant="tonal" icon="link" onClick={() => openExternal(REPO_URL)}>
+                  打开项目页
+                </Button>
+                <Button small variant="text" onClick={() => copy(REPO_URL)}>
+                  复制链接
+                </Button>
+              </span>
+            </div>
+            <p className="about-note">点「打开项目页」会用系统默认浏览器打开 {REPO_URL}</p>
+          </SettingsGroup>
 
-        <SettingsGroup icon="desktop" title="运行环境" desc="反馈问题时把这一段一起贴出来，能省一轮来回。">
-          <Row label="Electron">{info?.electron || '—'}</Row>
-          <Row label="Chromium">{info?.chrome || '—'}</Row>
-          <Row label="Node.js">{info?.node || '—'}</Row>
-          <Row label="平台">{info?.platform || '—'}</Row>
-          <Row label="构建" hint="源码运行时不会自动检查更新">
-            {devMode ? '源码运行（未打包）' : '打包发布版'}
-          </Row>
-        </SettingsGroup>
+          <SettingsGroup icon="desktop" title="运行环境" desc="反馈问题时把这一段一起贴出来，能省一轮来回。">
+            <Row label="Electron">{info?.electron || '—'}</Row>
+            <Row label="Chromium">{info?.chrome || '—'}</Row>
+            <Row label="Node.js">{info?.node || '—'}</Row>
+            <Row label="平台">{info?.platform || '—'}</Row>
+            <Row label="构建" hint="源码运行时不会自动检查更新">
+              {devMode ? '源码运行（未打包）' : '打包发布版'}
+            </Row>
+          </SettingsGroup>
 
-        <SettingsGroup icon="check" title="许可与致谢">
-          <Row label="开源许可" hint="可自由使用、修改与分发，需保留版权声明">
-            MIT License
-          </Row>
-          <Row label="开发" hint="本项目由 AI 辅助完成">
-            Hy4 preview、DeepSeek V4.1 Flash 与 MiniMax M4
-          </Row>
-          <Row label="界面" hint="设计语言与动效令牌">
-            Material 3 / Material 3 Expressive / Material 2
-          </Row>
-        </SettingsGroup>
+          <SettingsGroup icon="check" title="许可与致谢">
+            <Row label="开源许可" hint="可自由使用、修改与分发，需保留版权声明">
+              MIT License
+            </Row>
+            <Row label="开发" hint="本项目由 AI 辅助完成">
+              Hy4 preview、DeepSeek V4.1 Flash 与 MiniMax M4
+            </Row>
+            <Row label="界面" hint="设计语言与动效令牌">
+              Material 3 / Material 3 Expressive / Material 2
+            </Row>
+          </SettingsGroup>
+        </Collapsible>
       </div>
     </div>
   )

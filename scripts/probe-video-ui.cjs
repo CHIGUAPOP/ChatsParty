@@ -77,8 +77,7 @@ async function main() {
 
   // 探针窗口不用截图，但要让 hover 类样式稳定：主窗口 show 出来即可
   await run(main, `(() => {
-    const items = [...document.querySelectorAll('.nav-rail__item')]
-    const t = items.find((x) => (x.textContent || '').includes('弹幕'))
+    const t = document.querySelector('[data-nav="danmaku"]')
     if (t) t.click()
     // 抓渲染层报错，最后一起倒出来
     window.__errs = []

@@ -7,7 +7,7 @@ import { VOLUME_STEP } from '../lib/volume'
 /* --------------------------------- 图标 --------------------------------- */
 
 /** 内部有挖空区域的图标：外框实心 → 内圈挖空 → 内部小块再实心，靠 evenodd 逐层切换 */
-const EVEN_ODD = new Set(['settings', 'chat', 'video', 'info'])
+const EVEN_ODD = new Set(['settings', 'chat', 'video', 'info', 'disc'])
 
 const PATHS: Record<string, string> = {
   // 插头：两枚插脚 + 圆头本体 + 底部一截电线，整体上下各留 1px
@@ -72,6 +72,20 @@ const PATHS: Record<string, string> = {
   // 喇叭：宽的一头在左、窄口朝右，右边两段声波。音量旋钮用；静音时换成下面那条
   vol: 'M4 9h3l4-3v12l-4-3H4V9Zm10.5 1.5a2 2 0 0 1 0 3.4l1 1.7a4 4 0 0 0 0-6.8l-1 1.7Zm2.6-3.4a6 6 0 0 1 0 9.8l1 1.7a8 8 0 0 0 0-13.2l-1 1.7Z',
   volMute: 'M4 9h3l4-3v12l-4-3H4V9Zm10.6 1.4L16 9l2 2 2-2 1.4 1.4L19.4 12.4l2 2L20 15.8l-2-2-2 2-1.4-1.4 2-2-2-2Z',
+  // 直播信号：四根从矮到高的柱子。代表「正在直播/连着直播间」这一类
+  signal: 'M3 15h3v6H3v-6Zm5-4h3v10H8V11Zm5-4h3v14h-3V7Zm5-6h3v20h-3V1Z',
+  // 唱片：外圈挖空成环，正中一颗实心轴。给「点歌」用
+  disc: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
+  // 混音台：三条横线 + 三颗竖着的推子。给「朗读」用（语速、语气都是推子）
+  tune: 'M3 5h18v2H3V5Zm5-2h3v6H8V3Zm7 6h3v6h-3V9Zm-7 6h3v6H8v-6ZM3 11h18v2H3v-2Zm0 6h18v2H3v-2Z',
+  // 声波：五根高低不同的竖条。给「音色」用
+  waveform: 'M3 12h2v8H3v-8Zm4-6h2v14H7V6Zm4 4h2v10h-2V10Zm4-8h2v18h-2V2Zm4 12h2v6h-2v-6Z',
+  // 投屏：屏幕轮廓 + 左下角三段信号弧。给「画面」这一组用
+  cast: 'M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2ZM1 18v3h3c0-1.66-1.34-3-3-3Zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7Zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11Z',
+  // 画中画：外框挖空 + 里面一小块实心。给「桌面浮窗」用
+  panels: 'M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z',
+  // 展开箭头：默认朝下，收起时靠 CSS 转 90° 变成朝右
+  chevron: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
 }
 
 export function Icon({ name, size = 24 }: { name: keyof typeof PATHS | string; size?: number }) {
@@ -259,6 +273,7 @@ export function SettingsGroup({
   desc,
   help,
   actions,
+  wide,
   children,
 }: {
   icon?: string
@@ -267,10 +282,15 @@ export function SettingsGroup({
   /** 完整说明：平时不显示，鼠标停在标题上（或点一下标题旁的 ⓘ）才弹出来 */
   help?: string
   actions?: React.ReactNode
+  /**
+   * 横跨整行。这张卡比同排另一张高得多时用它 ——
+   * 否则旁边会空出一大块，看着像少了一张卡。
+   */
+  wide?: boolean
   children: React.ReactNode
 }) {
   return (
-    <div className="card sgroup">
+    <div className={`card sgroup${wide ? ' sgroup--wide' : ''}`}>
       <div className="sgroup__head">
         {icon && (
           <span className="sgroup__icon">
@@ -899,4 +919,63 @@ export function UserAvatar({
 
 export function Chip({ children, variant }: { children: React.ReactNode; variant?: 'gift' | 'sc' | 'guard' | 'ok' }) {
   return <span className={`chip${variant ? ` chip--${variant}` : ''}`}>{children}</span>
+}
+
+/* -------------------------------- 折叠块 -------------------------------- */
+
+/**
+ * 可折叠的一段内容。
+ *
+ * 以前一页平铺十几张设置卡 —— 常用的和「调一次就不管」的混在一起，
+ * 想找「语速」得先滚过三屏。现在常用的摆在明面上，不常用的收进这个折叠块。
+ *
+ * 折叠时内容**仍然留在 DOM 里**（只是不显示）：切页、脚本抓元素都不会因为
+ * 折叠而找不到东西 —— 这是刻意的，不是图省事。
+ *
+ * 展开状态不进配置：每次进来都是同一个样子（常用展开、其余收起），不用记。
+ */
+export function Collapsible({
+  title,
+  icon,
+  desc,
+  defaultOpen = false,
+  meta,
+  children,
+}: {
+  title: string
+  icon?: string
+  desc?: string
+  defaultOpen?: boolean
+  /** 标题右边的小字，比如「6 项」 */
+  meta?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const [open, setOpen] = React.useState(defaultOpen)
+  return (
+    <section className={`fold${open ? ' is-open' : ''}`}>
+      <button
+        type="button"
+        className="fold__head"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="fold__chev" aria-hidden>
+          <Icon name="chevron" size={18} />
+        </span>
+        {icon && (
+          <span className="fold__icon" aria-hidden>
+            <Icon name={icon} size={18} />
+          </span>
+        )}
+        <span className="fold__text">
+          <span className="fold__title">{title}</span>
+          {desc && <span className="fold__desc">{desc}</span>}
+        </span>
+        {meta && <span className="fold__meta">{meta}</span>}
+      </button>
+      <div className="fold__body" hidden={!open}>
+        {children}
+      </div>
+    </section>
+  )
 }

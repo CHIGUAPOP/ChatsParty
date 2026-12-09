@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, LoginInfo, Diagnostics } from '../lib/api'
-import { Button, Row, SectionTitle, SettingsGroup, Switch, TextField, Avatar } from '../components/ui'
+import { Button, Collapsible, Row, SectionTitle, SettingsGroup, Switch, TextField, Avatar } from '../components/ui'
 import LaunchpadCard from '../components/LaunchpadCard'
 
 interface Props {
@@ -184,20 +184,22 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
           )}
         </SettingsGroup>
 
-        <SettingsGroup icon="chat" title="说明">
-          {loginInfo.expired ? (
-            <div className="tip tip--warn" style={{ marginBottom: 12 }}>
-              本机存过凭据，但 B站已经判定它失效了（换过密码 / 别处登录 / 太久没用）。
-              {diag?.hasCredentials ? '重开前请先重新扫码。' : '本机目前没有可用凭据，扫码后会重新写入。'}
+        <Collapsible icon="chat" title="说明" desc="凭据怎么存的、什么时候要重新扫码">
+          <SettingsGroup icon="chat" title="说明">
+            {loginInfo.expired ? (
+              <div className="tip tip--warn" style={{ marginBottom: 12 }}>
+                本机存过凭据，但 B站已经判定它失效了（换过密码 / 别处登录 / 太久没用）。
+                {diag?.hasCredentials ? '重开前请先重新扫码。' : '本机目前没有可用凭据，扫码后会重新写入。'}
+              </div>
+            ) : null}
+            <div className="tip" style={{ marginBottom: 12 }}>
+              扫码走的是 B站官方二维码登录接口，凭据只用 <span className="mono">safeStorage</span> 存在本机。
             </div>
-          ) : null}
-          <div className="tip" style={{ marginBottom: 12 }}>
-            扫码走的是 B站官方二维码登录接口，凭据只用 <span className="mono">safeStorage</span> 存在本机。
-          </div>
-          <div className="tip tip--warn">
-            Cookie 等同登录凭证。换了设备、改了密码或清了浏览器数据，需要重新扫码。
-          </div>
-        </SettingsGroup>
+            <div className="tip tip--warn">
+              Cookie 等同登录凭证。换了设备、改了密码或清了浏览器数据，需要重新扫码。
+            </div>
+          </SettingsGroup>
+        </Collapsible>
       </div>
     </div>
   )

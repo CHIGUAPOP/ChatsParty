@@ -1,7 +1,7 @@
 import React from 'react'
 import { api, AppConfig, LlmProvider, VoiceProfile, VoiceSearchHit } from '../lib/api'
 import { inspectKey, keySummary } from '../lib/keys'
-import { Button, SectionTitle, SettingsGroup, Row, Select, Slider, Switch, TextArea, TextField, useLiveSave } from '../components/ui'
+import { Button, Collapsible, SectionTitle, SettingsGroup, Row, Select, Slider, Switch, TextArea, TextField, useLiveSave } from '../components/ui'
 import VoiceManager from '../components/VoiceManager'
 
 interface Props {
@@ -845,75 +845,79 @@ export default function VoicesPage({ config, patch, notify }: Props) {
         </div>
       </SettingsGroup>
 
-      <DesignExpander config={config} patch={patch} notify={notify} />
+      <Collapsible icon="palette" title="音色设计扩写（LLM）" desc="观众发「#设计」时，先让文本模型把要求补全成结构化描述">
+        <DesignExpander config={config} patch={patch} notify={notify} />
+      </Collapsible>
 
-      <SettingsGroup icon="chat" title="观众怎么用" desc="命令前缀和门槛都在下面改。命令弹幕本身不会被朗读。">
-        <div className="grid">
-          <Row label="启用弹幕音色命令">
-            <Switch value={p.enabled} onChange={(v) => set('enabled', v)} />
-          </Row>
-          <TextField label="命令前缀" value={p.prefix || '#'} onChange={(v) => set('prefix', v || '#')} mono />
-        </div>
-        <CommandNamesCard config={config} patch={patch} notify={notify} />
-      </SettingsGroup>
-
-      <SettingsGroup icon="check" title="门槛与配额">
-        <Row label="需要粉丝牌才能换音色" hint="房管和主播不受限制">
-          <Switch value={p.requireMedal} onChange={(v) => set('requireMedal', v)} />
-        </Row>
-        {p.requireMedal && (
-          <div className="tip" style={{ marginBottom: 6 }}>
-            {config.room?.anchorUid
-              ? `已识别主播 ${config.room.anchor || `（uid ${config.room.anchorUid}）`}，主播和房管发指令不受这条限制。`
-              : '还没识别出主播：去「连接」页连一次直播间即可 —— 主播身上没有自己房间的粉丝牌，只能靠这个认人，不认出来的话主播自己也会被挡住。'}
+      <Collapsible icon="chat" title="观众怎么用与门槛" desc="命令前缀、粉丝牌要求、每人能占几个名额">
+        <SettingsGroup icon="chat" title="观众怎么用" desc="命令前缀和门槛都在下面改。命令弹幕本身不会被朗读。">
+          <div className="grid">
+            <Row label="启用弹幕音色命令">
+              <Switch value={p.enabled} onChange={(v) => set('enabled', v)} />
+            </Row>
+            <TextField label="命令前缀" value={p.prefix || '#'} onChange={(v) => set('prefix', v || '#')} mono />
           </div>
-        )}
-        {p.requireMedal && (
-          <Row label={`粉丝牌等级 ≥ ${p.minMedalLevel || 1}`}>
+          <CommandNamesCard config={config} patch={patch} notify={notify} />
+        </SettingsGroup>
+
+        <SettingsGroup icon="check" title="门槛与配额">
+          <Row label="需要粉丝牌才能换音色" hint="房管和主播不受限制">
+            <Switch value={p.requireMedal} onChange={(v) => set('requireMedal', v)} />
+          </Row>
+          {p.requireMedal && (
+            <div className="tip" style={{ marginBottom: 6 }}>
+              {config.room?.anchorUid
+                ? `已识别主播 ${config.room.anchor || `（uid ${config.room.anchorUid}）`}，主播和房管发指令不受这条限制。`
+                : '还没识别出主播：去「连接」页连一次直播间即可 —— 主播身上没有自己房间的粉丝牌，只能靠这个认人，不认出来的话主播自己也会被挡住。'}
+            </div>
+          )}
+          {p.requireMedal && (
+            <Row label={`粉丝牌等级 ≥ ${p.minMedalLevel || 1}`}>
+              <div style={{ width: 200 }}>
+                <Slider value={p.minMedalLevel || 1} min={1} max={40} step={1} onChange={(v) => set('minMedalLevel', v)} />
+              </div>
+            </Row>
+          )}
+          <Row label="允许搜索音色">
+            <Switch value={p.allowSearch !== false} onChange={(v) => set('allowSearch', v)} />
+          </Row>
+          <Row label="允许绑定公共音色">
+            <Switch value={p.allowBind !== false} onChange={(v) => set('allowBind', v)} />
+          </Row>
+          <Row label="允许用文字设计音色" hint="每次都会调 MiMo 的 voicedesign">
+            <Switch value={p.allowDesign !== false} onChange={(v) => set('allowDesign', v)} />
+          </Row>
+          <Row label="用弹幕回执回复观众" hint="关闭后命令静默执行">
+            <Switch value={p.replyInChat !== false} onChange={(v) => set('replyInChat', v)} />
+          </Row>
+          <Row
+            label={`命令冷却 ${p.cooldownMs ? Math.round(p.cooldownMs / 1000) + ' 秒' : '不限'}`}
+            hint="同一条指令的最短间隔；换音色和删除音色互不影响，拖到最左＝不限"
+          >
             <div style={{ width: 200 }}>
-              <Slider value={p.minMedalLevel || 1} min={1} max={40} step={1} onChange={(v) => set('minMedalLevel', v)} />
+              <Slider value={p.cooldownMs ?? 5000} min={0} max={30000} step={1000} onChange={(v) => set('cooldownMs', v)} />
             </div>
           </Row>
-        )}
-        <Row label="允许搜索音色">
-          <Switch value={p.allowSearch !== false} onChange={(v) => set('allowSearch', v)} />
-        </Row>
-        <Row label="允许绑定公共音色">
-          <Switch value={p.allowBind !== false} onChange={(v) => set('allowBind', v)} />
-        </Row>
-        <Row label="允许用文字设计音色" hint="每次都会调 MiMo 的 voicedesign">
-          <Switch value={p.allowDesign !== false} onChange={(v) => set('allowDesign', v)} />
-        </Row>
-        <Row label="用弹幕回执回复观众" hint="关闭后命令静默执行">
-          <Switch value={p.replyInChat !== false} onChange={(v) => set('replyInChat', v)} />
-        </Row>
-        <Row
-          label={`命令冷却 ${p.cooldownMs ? Math.round(p.cooldownMs / 1000) + ' 秒' : '不限'}`}
-          hint="同一条指令的最短间隔；换音色和删除音色互不影响，拖到最左＝不限"
-        >
-          <div style={{ width: 200 }}>
-            <Slider value={p.cooldownMs ?? 5000} min={0} max={30000} step={1000} onChange={(v) => set('cooldownMs', v)} />
+          <Row label={`每天设计配额 ${p.dailyDesignLimit || 20} 次`} hint="防止有人刷爆额度">
+            <div style={{ width: 200 }}>
+              <Slider value={p.dailyDesignLimit || 20} min={1} max={200} step={1} onChange={(v) => set('dailyDesignLimit', v)} />
+            </div>
+          </Row>
+          <Row label={`观众自造音色上限 ${p.maxAudienceVoices || 50} 个`} hint="绑定公共音色不占这个额度">
+            <div style={{ width: 200 }}>
+              <Slider value={p.maxAudienceVoices || 50} min={5} max={500} step={5} onChange={(v) => set('maxAudienceVoices', v)} />
+            </div>
+          </Row>
+          <div style={{ marginTop: 14 }}>
+            <Select
+              label="每次搜索最多返回"
+              value={String(p.searchLimit || 6)}
+              onChange={(v) => set('searchLimit', Number(v))}
+              options={[3, 5, 6, 8, 10].map((n) => ({ value: String(n), label: `${n} 个` }))}
+            />
           </div>
-        </Row>
-        <Row label={`每天设计配额 ${p.dailyDesignLimit || 20} 次`} hint="防止有人刷爆额度">
-          <div style={{ width: 200 }}>
-            <Slider value={p.dailyDesignLimit || 20} min={1} max={200} step={1} onChange={(v) => set('dailyDesignLimit', v)} />
-          </div>
-        </Row>
-        <Row label={`观众自造音色上限 ${p.maxAudienceVoices || 50} 个`} hint="绑定公共音色不占这个额度">
-          <div style={{ width: 200 }}>
-            <Slider value={p.maxAudienceVoices || 50} min={5} max={500} step={5} onChange={(v) => set('maxAudienceVoices', v)} />
-          </div>
-        </Row>
-        <div style={{ marginTop: 14 }}>
-          <Select
-            label="每次搜索最多返回"
-            value={String(p.searchLimit || 6)}
-            onChange={(v) => set('searchLimit', Number(v))}
-            options={[3, 5, 6, 8, 10].map((n) => ({ value: String(n), label: `${n} 个` }))}
-          />
-        </div>
-      </SettingsGroup>
+        </SettingsGroup>
+      </Collapsible>
 
       <VoiceManager
         open={managerOpen}

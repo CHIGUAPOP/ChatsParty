@@ -121,6 +121,7 @@ async function main() {
   checkOverlayLayout()
   checkM3eLayer()
   checkVoiceManager()
+  checkNavTree()
   await checkEmoticons()
   checkStoreMerge()
   checkCommands()
@@ -1423,6 +1424,7 @@ function testFloatWindow() {
   const shell = read('src/float/FloatShell.tsx')
   const page = read('src/pages/OverlayPage.tsx')
   const dpage = read('src/pages/DanmakuPage.tsx')
+  const fpage = read('src/pages/FloatPage.tsx')
   const css = read('src/styles.css')
   const ui = read('src/components/ui.tsx')
   const vl = read('src/components/ViewersList.tsx')
@@ -1662,7 +1664,11 @@ function testFloatWindow() {
   )
   ok('占位和区域的高低分配跟原来一致', /float-region--viewers[\s\S]{0,80}?flex: 2 1 0/.test(css) && /float-region--gifts[\s\S]{0,80}?flex: 1 1 0/.test(css))
   ok('弹幕页订阅浮窗状态（浮窗那边关掉也要同步）', /api\.float\?\.onState\?\.\(setFloats\)/.test(dpage))
-  ok('四个面板的开关都在发送设置面板里', /FLOAT_PANELS\.map/.test(dpage) && /桌面浮窗/.test(dpage) && /浮窗置顶/.test(dpage))
+  ok(
+    '浮窗开关搬到独立的一页（发送设置是弹幕的事，浮窗是画面输出的事）',
+    /FLOAT_PANELS\.map/.test(fpage) && /桌面浮窗/.test(fpage) && /浮窗置顶/.test(fpage),
+  )
+  ok('弹幕页不再有浮窗开关', !/FLOAT_PANELS\.map/.test(dpage) && !/浮窗置顶/.test(dpage))
   ok('OBS 页不再有浮窗设置', !/floatState/.test(page) && !/api\.float/.test(page))
   /* 主进程批次比渲染层旧时 api.float 整个是 undefined（改完主进程得重启应用才生效）。
      这时候 .state() 是**同步抛**，不是 rejected promise，只有可选链 + try 才挡得住；
@@ -5069,14 +5075,14 @@ function checkM3eLayer() {
   ok('样式表里有这一层', /M3 Expressive 重排层/.test(css))
   ok('设置行有最小高度（行太挤的根子）', /--cp-row-h: 60px/.test(css) && /\.row--setting \{[\s\S]{0,120}?min-height: var\(--cp-row-h\)/.test(css))
   ok('设置行之间有发丝线', /\.row--setting \+ \.row--setting \{[\s\S]{0,120}?border-top/.test(css))
-  ok('设置页两列流式', /\.page-cols \{[\s\S]{0,80}?columns: 2/.test(css))
+  ok('设置页两列是对齐网格（不再是瀑布流）', /\.page-cols \{[\s\S]{0,140}?display: grid/.test(css) && /\.page-cols \{[\s\S]{0,220}?grid-template-columns: repeat\(auto-fit/.test(css) && !/columns: 2 440px/.test(css))
   ok('卡片窄了操作区换行、地址行跟着卡片宽度折', /@container \(max-width: 560px\)/.test(css) && /\.panel-src \{[\s\S]{0,80}?container-type: inline-size/.test(css))
   ok('Row 组件带设置行语义', /row row--between row--setting/.test(ui))
   ok('有 SettingsGroup 组件且带图标位', /export function SettingsGroup\(/.test(ui) && /sgroup__icon/.test(ui) && /\.sgroup__icon \{/.test(css))
 
-  const GROUPED = ['ConnectPage', 'MusicPage', 'VoicePage', 'VoicesPage', 'AppearancePage', 'OverlayPage', 'AboutPage']
+  const GROUPED = ['ConnectPage', 'MusicPage', 'VoicePage', 'VoicesPage', 'AppearancePage', 'OverlayPage', 'FloatPage', 'AboutPage']
   const missing = GROUPED.filter((n) => !/<SettingsGroup/.test(page(n)))
-  ok('七个设置页都用上了分组卡', missing.length === 0, missing.join(','))
+  ok('八个设置页都用上了分组卡', missing.length === 0, missing.join(','))
 
   ok('点歌页是左搜歌右队列', /music-cols__main/.test(page('MusicPage')) && /\.music-cols \{/.test(css))
   ok('弹幕行高给足', /\.danmaku-item \{[\s\S]{0,160}?min-height: var\(--cp-list-row-h\)/.test(css))
@@ -5087,6 +5093,42 @@ function checkM3eLayer() {
   }
 }
 
+
+/* --------------------- 分组侧边栏 · 对齐网格 · 折叠块 --------------------- */
+
+/**
+ * 这轮重排的地基：导航有层级、页面不左右跳、不常用的折起来。
+ * 断言写在源码文本上 —— 改坏了会红，比等到看截图才发现强。
+ */
+function checkNavTree() {
+  console.log('\n[29] 分组侧边栏 · 对齐网格 · 折叠块')
+  const root = path.join(__dirname, '..')
+  const read = (p) => (fs.existsSync(path.join(root, p)) ? fs.readFileSync(path.join(root, p), 'utf8') : '')
+  const css = read('src/styles.css')
+  const ui = read('src/components/ui.tsx')
+  const app = read('src/App.tsx')
+  const nav = read('src/components/NavRail.tsx')
+
+  ok('侧边栏是分组结构', /NAV_GROUPS/.test(app) && /NavGroup/.test(app) && /export default function NavRail/.test(nav))
+  ok('四个分组各带自己的图标', (app.match(/icon: '(signal|voice|cast|settings)'/g) || []).length >= 4)
+  ok('页面入口带 data-nav 钩子（脚本按它找页，不再猜文字）', /data-nav=\{it\.id\}/.test(nav))
+  ok('组头可展开收起', /nav-group__head/.test(nav) && /aria-expanded/.test(nav))
+  ok('当前页所在的组自动展开', /items\.some\(\(i\) => i\.id === page\)/.test(nav))
+  ok('OBS 不再借齿轮图标（齿轮归「系统」）', !/id: 'obs', label: 'OBS'/.test(app) && /id: 'obs', label: '叠加层', icon: 'video'/.test(app))
+  ok('音色不再用 layers 图标', !/id: 'voices', label: '音色', icon: 'layers'/.test(app))
+
+  /* Icon 组件对没登记的名字会静默回退成聊天气泡 —— 新图标必须都进 PATHS */
+  const NAMES = ['signal', 'disc', 'tune', 'waveform', 'cast', 'panels', 'chevron']
+  const missing = NAMES.filter((n) => !new RegExp('\\n\\s*' + n + ':').test(ui))
+  ok('新图标都登记进 PATHS（否则会静默变成聊天气泡）', missing.length === 0, missing.join(','))
+  ok('唱片是空心图标，得进 EVEN_ODD', /EVEN_ODD = new Set\(\[[^\]]*'disc'/.test(ui))
+
+  ok('两列排布是对齐网格，不再是瀑布流', /\.page-cols \{[\s\S]{0,140}?display: grid/.test(css) && !/columns: 2 440px/.test(css))
+  ok('折叠块组件在 ui 里', /export function Collapsible\(/.test(ui))
+  ok('折叠时内容留在 DOM 里（display:none，不是卸载）', /hidden=\{!open\}/.test(ui) && /\.fold__body\[hidden\] \{[\s\S]{0,60}?display: none/.test(css))
+  ok('折叠块在两列里横跨整行', /\.page-cols > \.fold \{[\s\S]{0,80}?grid-column: 1 \/ -1/.test(css))
+  ok('常用在表面、不常用的折起来（各页都用了折叠块）', ['VoicePage', 'OverlayPage', 'VoicesPage', 'AboutPage', 'ConnectPage', 'MusicPage'].every((n) => /<Collapsible/.test(read('src/pages/' + n + '.tsx'))))
+}
 
 /* ------------------------- 音色管理面板 ------------------------- */
 

@@ -143,7 +143,7 @@ async function main() {
   console.log('[1] 切到点歌页，找到播放器里的音量滑块')
   await run(
     win,
-    `(() => { const items = [...document.querySelectorAll('.nav-rail__item')]; const t = items.find((x) => (x.textContent || '').includes('点歌')); if (t) t.click(); return Boolean(t) })()`,
+    `(() => { const t = document.querySelector('[data-nav="music"]'); if (t) t.click(); return Boolean(t) })()`,
   )
   const found = await waitFor(async () => run(win, READ), 10000)
   ok('音量滑块在（点歌页播放器里）', Boolean(found), found)

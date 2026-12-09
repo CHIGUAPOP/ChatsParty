@@ -5,6 +5,8 @@ import { applyThemeConfig } from './lib/theme'
 import { setResolvedFace } from './lib/faces'
 import { useEmoticonBookSync } from './lib/emoticons'
 import { Icon, Snackbar } from './components/ui'
+import NavRail from './components/NavRail'
+import type { NavGroup } from './components/NavRail'
 import Onboarding from './components/Onboarding'
 import ConnectPage from './pages/ConnectPage'
 import DanmakuPage from './pages/DanmakuPage'
@@ -13,21 +15,72 @@ import VoicePage from './pages/VoicePage'
 import VoicesPage from './pages/VoicesPage'
 import AppearancePage from './pages/AppearancePage'
 import OverlayPage from './pages/OverlayPage'
+import FloatPage from './pages/FloatPage'
 import AboutPage from './pages/AboutPage'
 import appIcon from './assets/icon.png'
 
-const PAGES = [
-  { id: 'connect', label: '连接', icon: 'plug' },
-  { id: 'danmaku', label: '弹幕', icon: 'chat' },
-  { id: 'music', label: '点歌', icon: 'music' },
-  { id: 'voice', label: '语音', icon: 'voice' },
-  { id: 'voices', label: '音色', icon: 'layers' },
-  { id: 'theme', label: '外观', icon: 'palette' },
-  { id: 'obs', label: 'OBS', icon: 'settings' },
-] as const
+/**
+ * 侧边栏的分组。
+ *
+ * 以前 7 个入口平铺一列，功能一多就没地方放；现在按「直播 / 声音 / 画面 / 系统」
+ * 分成四组，组头点一下展开收起。图标也重挑过一轮：
+ * OBS 原来借的是齿轮（那是「设置」的意思），音色原来用的是 layers（三层堆叠，
+ * 跟「嗓子」没关系）。
+ */
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'live',
+    label: '直播',
+    icon: 'signal',
+    items: [
+      { id: 'connect', label: '连接', icon: 'plug' },
+      { id: 'danmaku', label: '弹幕', icon: 'chat' },
+    ],
+  },
+  {
+    id: 'sound',
+    label: '声音',
+    icon: 'voice',
+    items: [
+      { id: 'music', label: '点歌', icon: 'disc' },
+      { id: 'voice', label: '朗读', icon: 'tune' },
+      { id: 'voices', label: '音色', icon: 'waveform' },
+    ],
+  },
+  {
+    id: 'canvas',
+    label: '画面',
+    icon: 'cast',
+    items: [
+      { id: 'obs', label: '叠加层', icon: 'video' },
+      { id: 'float', label: '桌面浮窗', icon: 'panels' },
+    ],
+  },
+  {
+    id: 'system',
+    label: '系统',
+    icon: 'settings',
+    items: [
+      { id: 'theme', label: '外观', icon: 'palette' },
+      { id: 'about', label: '关于', icon: 'info' },
+    ],
+  },
+]
 
-/** 「关于」不占导航栏的一格 —— 只从左上角图标进入，所以单独拎出来 */
-type PageId = (typeof PAGES)[number]['id'] | 'about'
+type PageId = 'connect' | 'danmaku' | 'music' | 'voice' | 'voices' | 'theme' | 'obs' | 'float' | 'about'
+
+/** 页面 id → 顶栏标题 */
+const PAGE_LABEL: Record<PageId, string> = {
+  connect: '连接',
+  danmaku: '弹幕',
+  music: '点歌',
+  voice: '朗读',
+  voices: '音色',
+  theme: '外观',
+  obs: 'OBS 叠加层',
+  float: '桌面浮窗',
+  about: '关于',
+}
 
 export default function App() {
   const [config, setConfig] = React.useState<AppConfig | null>(null)
@@ -150,6 +203,9 @@ export default function App() {
   }, [notify])
 
   const speaking = speech.state === 'loading' || speech.state === 'playing'
+
+  /** 当前页属于哪一组 —— 顶栏标出来，侧栏收成图标栏时也知道自己在哪 */
+  const crumb = NAV_GROUPS.find((g) => g.items.some((i) => i.id === page))?.label
 
   /* 播报状态订阅。放这里而不是弹幕页：播报是瞬时的，切走再切回来会漏掉事件 */
   React.useEffect(() => {
@@ -276,42 +332,28 @@ export default function App() {
     </div>
   ) : (
     <div className="app-shell">
-      <nav className="nav-rail">
-        <button
-          type="button"
-          className={`nav-rail__logo${page === 'about' ? ' is-active' : ''}`}
-          title="关于 ChatsParty"
-          aria-label="关于 ChatsParty"
-          onClick={() => setPage('about')}
-        >
-          <img src={appIcon} alt="关于 ChatsParty" />
-        </button>
-        {PAGES.map((p) => (
-          <button
-            key={p.id}
-            className={`nav-rail__item${page === p.id ? ' is-active' : ''}`}
-            onClick={() => setPage(p.id)}
-          >
-            <span className="nav-rail__indicator" aria-hidden />
-            <Icon name={p.icon} />
-            <span className="nav-rail__label">{p.label}</span>
-          </button>
-        ))}
-        <div className="nav-rail__spacer" />
-        {loginInfo.isLogin && loginInfo.face ? (
-          <img
-            src={loginInfo.face}
-            alt=""
-            title={loginInfo.uname || '已登录'}
-            style={{ width: 36, height: 36, borderRadius: '50%' }}
-          />
-        ) : null}
-      </nav>
+      <NavRail
+        groups={NAV_GROUPS}
+        page={page}
+        onNavigate={(id) => setPage(id as PageId)}
+        logoSrc={appIcon}
+        foot={
+          loginInfo.isLogin && loginInfo.face ? (
+            <img
+              src={loginInfo.face}
+              alt=""
+              title={loginInfo.uname || '已登录'}
+              style={{ width: 36, height: 36, borderRadius: '50%' }}
+            />
+          ) : null
+        }
+      />
 
       <div className="main">
         <header className="top-bar">
-          <div>
-            <h1 className="top-bar__title">{page === 'about' ? '关于' : PAGES.find((p) => p.id === page)?.label}</h1>
+          <div className="top-bar__head">
+            {crumb && <span className="top-bar__crumb">{crumb}</span>}
+            <h1 className="top-bar__title">{PAGE_LABEL[page]}</h1>
           </div>
           <div className="top-bar__spacer" />
           {speaking && (
@@ -355,14 +397,17 @@ export default function App() {
           )}
         </header>
 
-        <div className="content" style={{ position: 'relative' }}>
+        <div className="content" data-page={page} style={{ position: 'relative' }}>
           {page === 'connect' && <ConnectPage {...pageProps} loginInfo={loginInfo} setLoginInfo={setLoginInfo} />}
-          {page === 'danmaku' && <DanmakuPage {...pageProps} events={events} status={status} />}
+          {page === 'danmaku' && (
+            <DanmakuPage {...pageProps} events={events} status={status} onOpenFloatPage={() => setPage('float')} />
+          )}
           {page === 'music' && <MusicPage {...pageProps} />}
           {page === 'voice' && <VoicePage {...pageProps} />}
           {page === 'voices' && <VoicesPage {...pageProps} />}
           {page === 'theme' && <AppearancePage {...pageProps} />}
           {page === 'obs' && <OverlayPage {...pageProps} />}
+          {page === 'float' && <FloatPage {...pageProps} />}
           {page === 'about' && <AboutPage {...pageProps} />}
           <Snackbar message={toast.message} error={toast.error} />
           {/* 浮层向导盖在最上：它只在首次启动（或关于页手动重开）时出现 */}

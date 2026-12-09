@@ -1,6 +1,6 @@
 import React from 'react'
 import { api, AppConfig, MusicAccount, MusicPlaylist, MusicSong } from '../lib/api'
-import { Button, SettingsGroup, Chip, Icon, Row, SectionTitle, Select, VolumeSlider, Switch, TextField, useLiveSave } from '../components/ui'
+import { Button, Collapsible, SettingsGroup, Chip, Icon, Row, SectionTitle, Select, VolumeSlider, Switch, TextField, useLiveSave } from '../components/ui'
 import VideoStage from '../components/VideoStage'
 import PlayerPanel from '../components/PlayerPanel'
 import PlaylistDrawer from '../components/PlaylistDrawer'
@@ -466,128 +466,130 @@ export default function MusicPage({ config, patch, notify }: Props) {
         </div>
         <div className="music-cols__side">
 
-      <SettingsGroup icon="settings" title="点歌设置" desc="接口是自己写的，不走第三方服务，也不需要登录">
-        <Row label="开启弹幕点歌" hint="关掉之后观众发「点歌」不再响应">
-          <Switch value={m.enabled} onChange={(v) => patch({ music: { enabled: v } })} />
-        </Row>
-        <Row label="自动播放" hint="有人点歌就立刻开播；关掉则只进队列，等你点播放">
-          <Switch value={m.autoPlay} onChange={(v) => patch({ music: { autoPlay: v } })} />
-        </Row>
-        <Row label="点歌时念一句" hint="用 TTS 播报「谁点了什么歌」">
-          <Switch value={m.announce} onChange={(v) => patch({ music: { announce: v } })} />
-        </Row>
-        <Row label="弹幕里回执" hint="点歌成功后在直播间发一条确认弹幕">
-          <Switch value={m.replyInChat} onChange={(v) => patch({ music: { replyInChat: v } })} />
-        </Row>
-        <Row label="音质" hint="匿名身份通常能拿到 320k；换更高需要填 Cookie">
-          <div style={{ width: 150 }}>
-            <Select label="音质" value={String(m.br)} onChange={(v) => patch({ music: { br: Number(v) } })} options={BR_OPTIONS} />
-          </div>
-        </Row>
-        <Row
-          label="视频清晰度"
-          hint="点歌里点的 B 站视频按这一档取；拿不到就自动落到最接近的一档（正在播放的会当场换，进度接着走）"
-        >
-          <div style={{ width: 150 }}>
-            <Select
-              label="视频清晰度"
-              value={String(config.video?.quality ?? 64)}
-              onChange={(v) => patch({ video: { quality: Number(v) } })}
-              options={QUALITY_OPTIONS}
-            />
-          </div>
-        </Row>
-        <Row label="队列上限" hint="防止一个人把歌单刷满">
-          <div style={{ width: 150 }}>
-            <Select
-              label="队列上限"
-              value={String(m.maxQueue)}
-              onChange={(v) => patch({ music: { maxQueue: Number(v) } })}
-              options={[10, 20, 30, 50].map((n) => ({ value: String(n), label: `${n} 首` }))}
-            />
-          </div>
-        </Row>
-        <Row label="每人点歌间隔" hint="同一个观众多久才能再点一首">
-          <div style={{ width: 150 }}>
-            <Select
-              label="间隔"
-              value={String(m.perUserCooldownMs)}
-              onChange={(v) => patch({ music: { perUserCooldownMs: Number(v) } })}
-              options={[
-                { value: '10000', label: '10 秒' },
-                { value: '30000', label: '30 秒' },
-                { value: '60000', label: '1 分钟' },
-                { value: '300000', label: '5 分钟' },
-              ]}
-            />
-          </div>
-        </Row>
-        <Row label="触发词" hint="逗号或顿号分隔，观众发「这些词 + 歌名」就能点歌">
-          <div style={{ width: 220 }}>
-            <TextField
-              label="触发词"
-              value={cmd.value}
-              onChange={cmd.onChange}
-              onBlur={cmd.onBlur}
-            />
-          </div>
-        </Row>
+      <Collapsible icon="settings" title="点歌设置与登录" desc="点歌规则、网易云 Cookie">
+        <SettingsGroup icon="settings" title="点歌设置" desc="接口是自己写的，不走第三方服务，也不需要登录">
+          <Row label="开启弹幕点歌" hint="关掉之后观众发「点歌」不再响应">
+            <Switch value={m.enabled} onChange={(v) => patch({ music: { enabled: v } })} />
+          </Row>
+          <Row label="自动播放" hint="有人点歌就立刻开播；关掉则只进队列，等你点播放">
+            <Switch value={m.autoPlay} onChange={(v) => patch({ music: { autoPlay: v } })} />
+          </Row>
+          <Row label="点歌时念一句" hint="用 TTS 播报「谁点了什么歌」">
+            <Switch value={m.announce} onChange={(v) => patch({ music: { announce: v } })} />
+          </Row>
+          <Row label="弹幕里回执" hint="点歌成功后在直播间发一条确认弹幕">
+            <Switch value={m.replyInChat} onChange={(v) => patch({ music: { replyInChat: v } })} />
+          </Row>
+          <Row label="音质" hint="匿名身份通常能拿到 320k；换更高需要填 Cookie">
+            <div style={{ width: 150 }}>
+              <Select label="音质" value={String(m.br)} onChange={(v) => patch({ music: { br: Number(v) } })} options={BR_OPTIONS} />
+            </div>
+          </Row>
+          <Row
+            label="视频清晰度"
+            hint="点歌里点的 B 站视频按这一档取；拿不到就自动落到最接近的一档（正在播放的会当场换，进度接着走）"
+          >
+            <div style={{ width: 150 }}>
+              <Select
+                label="视频清晰度"
+                value={String(config.video?.quality ?? 64)}
+                onChange={(v) => patch({ video: { quality: Number(v) } })}
+                options={QUALITY_OPTIONS}
+              />
+            </div>
+          </Row>
+          <Row label="队列上限" hint="防止一个人把歌单刷满">
+            <div style={{ width: 150 }}>
+              <Select
+                label="队列上限"
+                value={String(m.maxQueue)}
+                onChange={(v) => patch({ music: { maxQueue: Number(v) } })}
+                options={[10, 20, 30, 50].map((n) => ({ value: String(n), label: `${n} 首` }))}
+              />
+            </div>
+          </Row>
+          <Row label="每人点歌间隔" hint="同一个观众多久才能再点一首">
+            <div style={{ width: 150 }}>
+              <Select
+                label="间隔"
+                value={String(m.perUserCooldownMs)}
+                onChange={(v) => patch({ music: { perUserCooldownMs: Number(v) } })}
+                options={[
+                  { value: '10000', label: '10 秒' },
+                  { value: '30000', label: '30 秒' },
+                  { value: '60000', label: '1 分钟' },
+                  { value: '300000', label: '5 分钟' },
+                ]}
+              />
+            </div>
+          </Row>
+          <Row label="触发词" hint="逗号或顿号分隔，观众发「这些词 + 歌名」就能点歌">
+            <div style={{ width: 220 }}>
+              <TextField
+                label="触发词"
+                value={cmd.value}
+                onChange={cmd.onChange}
+                onBlur={cmd.onBlur}
+              />
+            </div>
+          </Row>
 
-        <SectionTitle>网易云 Cookie（可选）</SectionTitle>
-        <div className="card__desc" style={{ marginBottom: 8 }}>
-          留空也能正常点歌，但会员歌曲和更高音质点不了 —— 这两样需要登录身份。
-          填 music.163.com 的 <b>MUSIC_U</b> 这一条就够了（在 Cookie-Editor 里找它，或整段粘进来也行），
-          其余如 NMTID、os 都是统计用的，可以不管。改完点一下「检测登录」确认有没有认出来。
-          会员歌曲拿不到时另一个常见原因是这首歌要单独付费买专辑，跟有没有会员无关 —— 换一版原唱试试。
-        </div>
-        <TextField
-          label="Cookie"
-          value={cookie.value}
-          onChange={cookie.onChange}
-          onBlur={cookie.onBlur}
-          mono
-        />
-        {acct && (
-          <div className="row" style={{ marginTop: 6 }}>
-            {acct.loggedIn ? (
-              <Chip variant="ok">
-                已登录 {acct.nickname}
-                {acct.vip ? ' · 会员' : ' · 未开通会员'}
-              </Chip>
-            ) : (
-              <Chip variant="guard">{m.cookie ? 'Cookie 没被认出来，重新取一次' : '匿名身份'}</Chip>
-            )}
+          <SectionTitle>网易云 Cookie（可选）</SectionTitle>
+          <div className="card__desc" style={{ marginBottom: 8 }}>
+            留空也能正常点歌，但会员歌曲和更高音质点不了 —— 这两样需要登录身份。
+            填 music.163.com 的 <b>MUSIC_U</b> 这一条就够了（在 Cookie-Editor 里找它，或整段粘进来也行），
+            其余如 NMTID、os 都是统计用的，可以不管。改完点一下「检测登录」确认有没有认出来。
+            会员歌曲拿不到时另一个常见原因是这首歌要单独付费买专辑，跟有没有会员无关 —— 换一版原唱试试。
           </div>
-        )}
-        <div className="row">
-          <Button variant="outlined" small onClick={checkLogin} disabled={acctChecking}>
-            {acctChecking ? '检测中…' : '检测登录'}
-          </Button>
-          <Button variant="outlined" small onClick={runCheck} icon="refresh">
-            测试接口
-          </Button>
-        </div>
-
-        <div className="tip" style={{ marginTop: 12 }}>
-          <b>不想手动填？点下面的按钮，直接开一个窗口登录网易云官网</b> —— 扫码、手机号、账号密码都行，
-          登录成功会自动把 Cookie 取回来存好，不用再复制粘贴。
-          {loginWaiting && (
-            <div style={{ marginTop: 6 }}>
-              <Chip variant="gift">等待登录中… 在刚打开的窗口里登录，成功后这个窗口会自动关掉</Chip>
+          <TextField
+            label="Cookie"
+            value={cookie.value}
+            onChange={cookie.onChange}
+            onBlur={cookie.onBlur}
+            mono
+          />
+          {acct && (
+            <div className="row" style={{ marginTop: 6 }}>
+              {acct.loggedIn ? (
+                <Chip variant="ok">
+                  已登录 {acct.nickname}
+                  {acct.vip ? ' · 会员' : ' · 未开通会员'}
+                </Chip>
+              ) : (
+                <Chip variant="guard">{m.cookie ? 'Cookie 没被认出来，重新取一次' : '匿名身份'}</Chip>
+              )}
             </div>
           )}
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <Button variant="tonal" small onClick={startWebLogin} disabled={loginWaiting} icon="plug">
-            {loginWaiting ? '等待登录中…' : '登录网易云（自动取 Cookie）'}
-          </Button>
-          {loginWaiting && (
-            <Button variant="text" small onClick={() => api.music.loginCancel().then(() => setLoginWaiting(false))}>
-              取消
+          <div className="row">
+            <Button variant="outlined" small onClick={checkLogin} disabled={acctChecking}>
+              {acctChecking ? '检测中…' : '检测登录'}
             </Button>
-          )}
-        </div>
-      </SettingsGroup>
+            <Button variant="outlined" small onClick={runCheck} icon="refresh">
+              测试接口
+            </Button>
+          </div>
+
+          <div className="tip" style={{ marginTop: 12 }}>
+            <b>不想手动填？点下面的按钮，直接开一个窗口登录网易云官网</b> —— 扫码、手机号、账号密码都行，
+            登录成功会自动把 Cookie 取回来存好，不用再复制粘贴。
+            {loginWaiting && (
+              <div style={{ marginTop: 6 }}>
+                <Chip variant="gift">等待登录中… 在刚打开的窗口里登录，成功后这个窗口会自动关掉</Chip>
+              </div>
+            )}
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <Button variant="tonal" small onClick={startWebLogin} disabled={loginWaiting} icon="plug">
+              {loginWaiting ? '等待登录中…' : '登录网易云（自动取 Cookie）'}
+            </Button>
+            {loginWaiting && (
+              <Button variant="text" small onClick={() => api.music.loginCancel().then(() => setLoginWaiting(false))}>
+                取消
+              </Button>
+            )}
+          </div>
+        </SettingsGroup>
+      </Collapsible>
         </div>
       </div>
 

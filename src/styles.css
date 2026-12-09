@@ -302,23 +302,32 @@ body {
   background: var(--md-sys-color-background);
 }
 
+/* ----------------------------- 侧边栏：分组树 ----------------------------- */
+/*
+ * 以前是一条竖排的图标列，7 个入口平铺，功能一多就没地方放。
+ * 现在按「直播 / 声音 / 画面 / 系统」分成四组：组头点一下展开收起，
+ * 组里的页面缩进排出来，当前页所在的组自动展开。
+ * 窄窗口由下面的媒体查询收成纯图标栏 —— 分组关系不变，只是文字让位。
+ */
 .nav-rail {
-  width: 88px;
-  flex: 0 0 88px;
+  width: 176px;
+  flex: 0 0 176px;
   background: var(--md-sys-color-surface-container);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 16px 0 12px;
-  gap: 12px;
+  align-items: stretch;
+  padding: 16px 10px 12px;
+  gap: 8px;
   border-right: 1px solid var(--md-sys-color-outline-variant);
 }
 
 .nav-rail__logo {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   display: block;
-  margin-bottom: 8px;
+  /* 用 start 而不是 flex-start：后者在本表里被浮窗那条断言占用了（见 scripts/smoke.cjs） */
+  align-self: start;
+  margin: 0 0 6px 6px;
   user-select: none;
   -webkit-user-drag: none;
   /* 现在是「关于」页的入口（button），把浏览器默认样式清掉 */
@@ -353,20 +362,116 @@ body {
   border-radius: var(--md-sys-shape-corner-large);
 }
 
+/* 树本身可滚动：窗口再矮也只是树里能滚，不会把最后一个入口顶出屏幕 */
+.nav-rail__tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 组头：图标 + 名字 + 展开箭头 */
+.nav-group__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-align: left;
+  transition: background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+}
+
+.nav-group__head:hover {
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface);
+}
+
+.nav-group__icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--md-sys-color-primary);
+}
+
+.nav-group__icon .nav-rail__icon {
+  width: 20px;
+  height: 20px;
+}
+
+.nav-group__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 箭头默认朝右（收起），展开时转成朝下 */
+.nav-group__chev {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  transition: transform var(--md-sys-motion-duration-medium) var(--md-sys-motion-easing-medium);
+}
+
+.nav-group__chev .nav-rail__icon {
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
+}
+
+.nav-group.is-open .nav-group__chev .nav-rail__icon {
+  transform: rotate(0deg);
+}
+
+/* 组里的页面：缩进排出来，左边一条引导线 */
+.nav-group__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 19px;
+  padding-left: 10px;
+  border-left: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.nav-group__items[hidden] {
+  display: none;
+}
+
 .nav-rail__item {
   position: relative;
-  width: 72px;
-  padding: 8px 0 6px;
+  width: 100%;
+  padding: 7px 10px;
   border: none;
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 4px;
-  border-radius: var(--md-sys-shape-corner-medium);
+  gap: 10px;
+  border-radius: 10px;
   font-family: inherit;
+  font-size: 13.5px;
+  text-align: left;
   transition: color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
 }
 
@@ -380,7 +485,7 @@ body {
   position: absolute;
   inset: 0;
   z-index: 0;
-  border-radius: var(--md-sys-shape-corner-medium);
+  border-radius: 10px;
   background: transparent;
   transition: background var(--md-sys-motion-duration-medium) var(--md-sys-motion-easing-medium);
 }
@@ -410,15 +515,28 @@ body {
   display: block;
 }
 
-.nav-rail__label {
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.5px;
-  line-height: 16px;
+.nav-rail__item .nav-rail__icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
 }
 
-.nav-rail__spacer {
-  flex: 1;
+.nav-rail__label {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  line-height: 18px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-rail__foot {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
 }
 
 .main {
@@ -4240,25 +4358,30 @@ html[data-style='m2'] {
 /* ---- 外壳：导航栏 + 顶栏 ---- */
 
 .nav-rail {
-  width: 96px;
-  flex: 0 0 96px;
-  padding: 20px 0 16px;
+  width: 188px;
+  flex: 0 0 188px;
+  padding: 20px 12px 16px;
   gap: 6px;
   background: var(--md-sys-color-surface-container-low);
   border-right: none;
 }
 
 .nav-rail__logo {
-  width: 48px;
-  height: 48px;
-  margin-bottom: 12px;
+  width: 44px;
+  height: 44px;
+  margin: 0 0 10px 4px;
+}
+
+.nav-group__head {
+  border-radius: 12px;
+  font-size: 12px;
+  letter-spacing: 0.6px;
 }
 
 .nav-rail__item {
-  width: 80px;
-  padding: 6px 0 8px;
-  gap: 6px;
-  border-radius: 16px;
+  padding: 8px 10px;
+  gap: 10px;
+  border-radius: 14px;
 }
 
 /* 选中 / 悬停态：一层铺满整个条目的圆角矩形，图标和文字都在里面。
@@ -4269,13 +4392,13 @@ html[data-style='m2'] {
 .nav-rail__indicator {
   inset: 0;
   height: auto;
-  border-radius: 16px;
+  border-radius: 14px;
 }
 
 .nav-rail__label {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 500;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.2px;
 }
 
 .nav-rail__item.is-active .nav-rail__label {
@@ -4416,20 +4539,43 @@ html[data-style='m2'] {
   margin-bottom: var(--cp-gap);
 }
 
-/* ---- 设置页两列流式：宽窗口两列，窄了自动一列 ---- */
+/* ---- 设置页两列：网格，不是瀑布流 ----
+   以前用 columns（瀑布流）：卡片按列往下填，两列顶边参差，
+   视线得在左右之间来回跳 —— 「左右看费劲、还不对齐」就是这么来的。
+   现在改成 grid：一行两张，同一行的顶边严格对齐，横着扫一眼就知道
+   左右两张是一组。列数随可用宽度自己定；窄到放不下两张就退回一列
+   （min() 是防着容器比 400px 还窄时把格子撑出边框）。 */
 
 .page-cols {
-  columns: 2 440px;
-  column-gap: var(--cp-gap);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
+  gap: var(--cp-gap);
+  align-items: start;
 }
 
 .page-cols > * {
-  break-inside: avoid;
+  min-width: 0;
 }
 
+/* 网格自带间距，卡片之间不要再叠一层外边距 */
 .page-cols > .card,
 .page-cols > .sgroup {
-  margin: 0 0 var(--cp-gap);
+  margin: 0;
+}
+
+.page-cols > .card + .card {
+  margin-top: 0;
+}
+
+/* 折叠块横跨整行 —— 它是「这一组都收起来」的开关，不该只占半张 */
+.page-cols > .fold {
+  grid-column: 1 / -1;
+}
+
+/* 手动指定横跨整行的卡：它比同排另一张高得多时用，免得旁边空出一大块 */
+.page-cols > .sgroup--wide,
+.fold__body > .sgroup--wide {
+  grid-column: 1 / -1;
 }
 
 /* ---- 页面块的间距契约 ----
@@ -4444,8 +4590,153 @@ html[data-style='m2'] {
 
 /* 分区标题横跨两列 —— 它是「这一堆是干什么的」，不该被劈成两半 */
 .page-cols > .section__title {
-  column-span: all;
+  grid-column: 1 / -1;
   margin: 8px 0 4px;
+}
+
+/* ---- 折叠块：常用的摆在明面上，不常用的收起来 ---- */
+.fold {
+  display: block;
+}
+
+.fold__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--cp-radius-card);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+}
+
+.fold__head:hover {
+  background: var(--md-sys-color-surface-container);
+}
+
+.fold__chev {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--md-sys-color-on-surface-variant);
+  transition: transform var(--md-sys-motion-duration-medium) var(--md-sys-motion-easing-medium);
+}
+
+/* 箭头默认朝右（收起），展开时转成朝下 */
+.fold__chev .nav-rail__icon {
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
+}
+
+.fold.is-open .fold__chev .nav-rail__icon {
+  transform: rotate(0deg);
+}
+
+.fold__icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--md-sys-color-primary);
+}
+
+.fold__icon .nav-rail__icon {
+  width: 20px;
+  height: 20px;
+}
+
+.fold__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fold__title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.fold__desc {
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 17px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.fold__meta {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* 收起来的东西照样排整齐 */
+.fold__body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
+  gap: var(--cp-gap);
+  align-items: start;
+  margin-top: var(--cp-gap);
+}
+
+/* [hidden] 的 UA 规则是 display:none，但 .fold__body 的 display:grid 会盖掉它
+   —— 必须自己再压一道，不然「收起」根本收不起来 */
+.fold__body[hidden] {
+  display: none;
+}
+
+.fold__body > .card,
+.fold__body > .sgroup {
+  margin: 0;
+}
+
+.fold__body > .card + .card {
+  margin-top: 0;
+}
+
+/* 折叠块在网格里时，间距由网格的 gap 管，外边距别再叠一层 */
+.page-cols > .fold > .fold__body {
+  margin-top: 0;
+}
+
+/* ---- 顶栏：组名 + 页名 ----
+   页名不许折行：折了会把右边的状态胶囊挤成竖排的一列字
+   （实测 480 宽时「未连接」竖着排，高度多出 4px 被裁掉）。 */
+.top-bar__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.top-bar__title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-bar__crumb {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  color: var(--md-sys-color-on-surface-variant);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+/* 状态胶囊不许被挤窄 —— 挤窄了字会竖排 */
+.status-pill {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* ---- 按钮：M3E 的按钮更高更圆 ---- */
@@ -4839,6 +5130,10 @@ html[data-style='m2'] .nav-rail__item {
   border-radius: 4px;
 }
 
+html[data-style='m2'] .nav-group__head {
+  border-radius: 4px;
+}
+
 html[data-style='m2'] .nav-rail__item.is-active {
   background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
   color: var(--md-sys-color-primary);
@@ -4991,30 +5286,52 @@ html[data-style='m2'] .switch {
   }
 }
 
-/* ---- 更窄：导航栏窄一档、顶栏压矮、副标题让位 ---- */
-@media (max-width: 860px) {
+/* ---- 窄窗口（900 以下）：侧边栏收成图标栏 ----
+   分组关系不变：组头还是组头，只是名字让位；点组头照样展开/收起，
+   组里的页面缩进排出来。省下来的宽度全给内容 —— 窗口收到最小 480 宽，
+   内容区还剩 400 出头，两列排布会自己退回一列。 */
+@media (max-width: 900px) {
   .nav-rail {
-    width: 68px;
-    flex-basis: 68px;
-    gap: 8px;
-    padding: 12px 0 10px;
+    width: 64px;
+    flex-basis: 64px;
+    padding: 12px 6px 10px;
+    gap: 6px;
   }
 
   .nav-rail__logo {
-    width: 36px;
-    height: 36px;
-    margin-bottom: 4px;
+    width: 34px;
+    height: 34px;
+    align-self: center;
+    margin: 0 0 4px;
+  }
+
+  .nav-group__head {
+    justify-content: center;
+    padding: 8px 0;
+  }
+
+  .nav-group__label,
+  .nav-group__chev {
+    display: none;
+  }
+
+  .nav-group__items {
+    margin-left: 12px;
+    padding-left: 6px;
   }
 
   .nav-rail__item {
-    width: 60px;
-    padding: 6px 0 4px;
+    justify-content: center;
+    padding: 8px 0;
   }
 
   .nav-rail__label {
-    font-size: 11px;
-    letter-spacing: 0;
+    display: none;
   }
+}
+
+/* ---- 更窄：顶栏压矮、副标题让位 ---- */
+@media (max-width: 860px) {
 
   .top-bar {
     height: 60px;
@@ -5097,25 +5414,12 @@ html[data-style='m2'] .switch {
 
 /* ---- 极窄（480 左右）：导航栏只留图标，其余全收 ---- */
 @media (max-width: 600px) {
-  .nav-rail {
-    width: 52px;
-    flex-basis: 52px;
-    gap: 4px;
-    padding: 8px 0;
+  .fold__desc {
+    display: none;
   }
 
-  .nav-rail__logo {
-    width: 30px;
-    height: 30px;
-    margin-bottom: 2px;
-  }
-
-  .nav-rail__item {
-    width: 48px;
-    padding: 6px 0 4px;
-  }
-
-  .nav-rail__label {
+  /* 极窄窗口：组名让位给页名（侧栏里还看得到分组） */
+  .top-bar__crumb {
     display: none;
   }
 
@@ -5177,23 +5481,22 @@ html[data-style='m2'] .switch {
   }
 
   .nav-rail {
-    gap: 6px;
-    padding: 8px 0;
+    gap: 4px;
+    padding: 10px 8px 8px;
   }
 
   .nav-rail__logo {
     width: 32px;
     height: 32px;
-    margin-bottom: 2px;
+    margin: 0 0 4px 2px;
+  }
+
+  .nav-group__head {
+    padding: 5px 8px;
   }
 
   .nav-rail__item {
-    padding: 4px 0 2px;
-  }
-
-  .nav-rail__icon {
-    width: 22px;
-    height: 22px;
+    padding: 5px 10px;
   }
 }
 
@@ -5201,12 +5504,8 @@ html[data-style='m2'] .switch {
    导航栏竖着排 7 个入口 + logo，带文字要 500px 高；
    窗口只有 320px 可用高度时文字就得让位，只留图标才放得下。 */
 @media (max-height: 460px) {
-  .nav-rail__label {
-    display: none;
-  }
-
   .nav-rail__item {
-    padding: 6px 0 4px;
+    padding: 4px 10px;
   }
 
   .top-bar {

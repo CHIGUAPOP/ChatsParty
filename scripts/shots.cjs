@@ -58,8 +58,8 @@ async function waitFor(fn, timeoutMs = 15000) {
 
 require(path.join(__dirname, '..', 'electron', 'main.cjs'))
 
-/** 导航栏顺序：和 src/App.tsx 的 PAGES 一致 */
-const PAGES = ['connect', 'danmaku', 'music', 'voice', 'voices', 'theme', 'obs', 'about']
+/** 页面 id：和 src/App.tsx 的 NAV_GROUPS 里的叶子一致 */
+const PAGES = ['connect', 'danmaku', 'music', 'voice', 'voices', 'theme', 'obs', 'float', 'about']
 
 /** 假弹幕：把列表撑起来才看得出行高和层级 */
 const FAKE_EVENTS = [
@@ -174,9 +174,8 @@ async function main() {
   const suffix = LIGHT ? '-light' : ''
   for (const name of names) {
     await js(`(() => {
-      const items = [...document.querySelectorAll('.nav-rail__item')]
-      const idx = ${JSON.stringify(PAGES)}.indexOf(${JSON.stringify(name)})
-      if (idx >= 0 && items[idx]) items[idx].click()
+      const t = document.querySelector('[data-nav="' + ${JSON.stringify(name)} + '"]')
+      if (t) t.click()
       else { const logo = document.querySelector('.nav-rail__logo'); if (logo) logo.click() }
       const c = document.querySelector('.content')
       if (c) c.scrollTop = 0
@@ -246,9 +245,8 @@ async function main() {
   if (PROBE) {
     for (const name of names) {
       await js(`(() => {
-        const items = [...document.querySelectorAll('.nav-rail__item')]
-        const idx = ${JSON.stringify(PAGES)}.indexOf(${JSON.stringify(name)})
-        if (idx >= 0 && items[idx]) items[idx].click()
+        const t = document.querySelector('[data-nav="' + ${JSON.stringify(name)} + '"]')
+        if (t) t.click()
         else { const logo = document.querySelector('.nav-rail__logo'); if (logo) logo.click() }
         return true
       })()`)

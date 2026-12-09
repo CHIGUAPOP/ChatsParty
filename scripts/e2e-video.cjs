@@ -241,7 +241,7 @@ async function main() {
   // 主窗口默认开在「连接」页 —— 画面在弹幕功能区的侧栏里，先切过去
   const nav = await run(
     main,
-    `(() => { const items = [...document.querySelectorAll('.nav-rail__item')]; const t = items.find((x) => (x.textContent || '').includes('弹幕')); if (t) t.click(); return Boolean(t) })()`,
+    `(() => { const t = document.querySelector('[data-nav="danmaku"]'); if (t) t.click(); return Boolean(t) })()`,
   )
   ok('切到弹幕页（画面挂在那里）', Boolean(nav))
   V.enqueue(ITEM(101, CLIP_MS))
@@ -363,7 +363,7 @@ async function main() {
   // 包着，浮窗开着时它的正确形态就是占位 —— 控件照常画，键转发给浮窗
   await run(
     main,
-    `(() => { const items = [...document.querySelectorAll('.nav-rail__item')]; const t = items.find((x) => (x.textContent || '').includes('点歌')); if (t) t.click(); return Boolean(t) })()`,
+    `(() => { const t = document.querySelector('[data-nav="music"]'); if (t) t.click(); return Boolean(t) })()`,
   )
   const m1 = await waitFor(async () => {
     const r = await run(main, STAGE_SNIPPET)
@@ -571,7 +571,7 @@ async function main() {
   // 点歌页播放器里那一块：以前写死 music.volume，播视频时完全没用
   await run(
     main,
-    `(() => { const items = [...document.querySelectorAll('.nav-rail__item')]; const t = items.find((x) => (x.textContent || '').includes('点歌')); if (t) t.click(); return Boolean(t) })()`,
+    `(() => { const t = document.querySelector('[data-nav="music"]'); if (t) t.click(); return Boolean(t) })()`,
   )
   const onMusicPage = await waitFor(async () => run(main, `Boolean(document.querySelector('.player__volslider input[type=range]'))`), 8000)
   if (!onMusicPage) {

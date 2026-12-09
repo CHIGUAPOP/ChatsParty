@@ -68,7 +68,7 @@ async function waitFor(fn, timeoutMs = 15000) {
 
 require(path.join(__dirname, '..', 'electron', 'main.cjs'))
 
-const PAGES = ['connect', 'danmaku', 'music', 'voice', 'voices', 'theme', 'obs', 'about']
+const PAGES = ['connect', 'danmaku', 'music', 'voice', 'voices', 'theme', 'obs', 'float', 'about']
 
 const FAKE_EVENTS = [
   { type: 'danmaku', uid: 10001, username: '夜航的鲸', content: '主播晚上好！今天也是准点蹲到了' },
@@ -612,9 +612,8 @@ async function main() {
     }
     const name = job.name
     await js(`(() => {
-      const items = [...document.querySelectorAll('.nav-rail__item')]
-      const idx = ${JSON.stringify(PAGES)}.indexOf(${JSON.stringify(name)})
-      if (idx >= 0 && items[idx]) items[idx].click()
+      const t = document.querySelector('[data-nav="' + ${JSON.stringify(name)} + '"]')
+      if (t) t.click()
       else { const logo = document.querySelector('.nav-rail__logo'); if (logo) logo.click() }
       const c = document.querySelector('.content')
       if (c) c.scrollTop = 0
