@@ -237,11 +237,11 @@ function checkMusicOverlay() {
   // 这里守住那道闸门：状态没拉回来之前不许动播放器。
   // 播放逻辑已经从 MusicPage 搬进常驻的 music-engine，闸门也就跟着搬过去了。
   const engine = read(path.join(root, 'src', 'lib', 'music-engine.tsx'))
-  ok('状态没拉回来前不动播放器', /if \(!ready\) return/.test(engine))
+  ok('状态没拉回来前不动播放器', /if \(!ready \|\| !ownerKnown\) return/.test(engine))
   // ownsPlayback 也在依赖里：播放权翻回来时（音乐浮窗关掉），这个窗口要把当前这条接上。
   // 依赖必须是**条目编号（qid）**，不能是裸 id：同一首被两个人先后点了、或者同一个人
   // 隔一会儿又点一次时 id 完全一样，依赖 id 的话 effect 不重跑，第二条永远不启动。
-  ok('停止分支不会再抢在状态前面', /}, \[ready, stampOf\(state\.current\), ownsPlayback/.test(engine), '缺少 ready 依赖')
+  ok('停止分支不会再抢在状态前面', /}, \[ready, ownerKnown, stampOf\(state\.current\), ownsPlayback/.test(engine), '缺少 ready 依赖')
   ok('换条目按 qid 判，不用裸 id 当依赖', !/\}, \[ready, state\.current\?\.id/.test(engine) && /qid/.test(engine))
 
   // 更要命的一个坑：播放器曾经住在 MusicPage 里，切走页面组件一卸载，
@@ -407,7 +407,7 @@ function checkMusicFixes() {
   // ② 重复点同一首：身份必须靠递增编号，不能靠 id（id 相同 → effect 不重跑 → 卡住）
   ok('入队时盖唯一编号 qid', /const qid = \+\+musicQidSeq/.test(mainSrc) && /\n\s+qid,/.test(mainSrc))
   ok('渲染层按 qid 认条目（老数据回落 kind:id）', /const q = Number\(item\.qid\) \|\| 0/.test(engine))
-  ok('推进 effect 依赖 qid 而不是裸 id', /\[ready, stampOf\(state\.current\), ownsPlayback/.test(engine))
+  ok('推进 effect 依赖 qid 而不是裸 id', /\[ready, ownerKnown, stampOf\(state\.current\), ownsPlayback/.test(engine))
   ok('同一条视频点了两次也从头播', /else if \(el\.currentTime > 0\.5\)/.test(engine))
 
   // ③ 能播的歌不能被 playable 判死（匿名实测能拿到 VIP 歌的 128k）
@@ -1499,6 +1499,7 @@ function testFloatWindow() {
   const apiTs = read('src/lib/api.ts')
   const entry = read('src/main.tsx')
   const shell = read('src/float/FloatShell.tsx')
+  const dockLayout = read('src/float/dock-layout.ts')
   const page = read('src/pages/OverlayPage.tsx')
   const dpage = read('src/pages/DanmakuPage.tsx')
   const fpage = read('src/pages/FloatPage.tsx')
@@ -1614,6 +1615,34 @@ function testFloatWindow() {
   ok('记的是位置和大小', /getPosition\(\)/.test(float) && /getSize\(\)/.test(float))
   ok('没记住过就居中（别落在看不见的角落）', /opts\.center = true/.test(float))
 
+  // ---- 拖动：帧率与跨屏尺寸（用户实测：拖动掉帧、跨屏占地变大、按住还会缓慢变大） ----
+  ok(
+    '拖动期间不写配置（每 400ms 一次加密落盘 + 全量广播，拖动会顿一下）',
+    /if \(this\.dragging\) return/.test(float) &&
+      /this\.dragging = true/.test(float) &&
+      /this\.dragging = false/.test(float),
+  )
+  ok(
+    '拖动按屏幕刷新率轮询（固定 16ms 在高刷屏上每帧只挪一半距离，看着就是拖影）',
+    /displayFrequency/.test(float) &&
+      /Math\.min\(16, Math\.max\(6, Math\.round\(1000 \/ hz\)\)\)/.test(float),
+  )
+  ok(
+    '跨屏拖动保持物理尺寸（setPosition 内部拿当前 DIP 尺寸再设一遍，尺寸会越滚越大）',
+    /physW: width \* sf0/.test(float) &&
+      /physH: height \* sf0/.test(float) &&
+      /Math\.round\(d\.physW \/ sf\)/.test(float) &&
+      /Math\.round\(d\.physH \/ sf\)/.test(float),
+  )
+  ok(
+    '位置大小没变就不碰窗口（setBounds 每次都要过一遍系统消息）',
+    /b\.x !== x \|\| b\.y !== y \|\| b\.width !== width \|\| b\.height !== height/.test(float),
+  )
+  ok(
+    '光标没动就跳过命中测试、落点没换就不重发预览',
+    /d\.lastCursor/.test(float) && /key !== d\.lastHitKey/.test(float),
+  )
+
   // ---- 生命周期 ----
   /* 这一个是真踩过的坑：旧窗口的 closed 会**晚一步**到，那时 this.wins[panel] 已经是
      刚建好的新窗口了。不做身份校验的话，旧窗口的这一刻会把新窗口的引用清掉、
@@ -1637,7 +1666,14 @@ function testFloatWindow() {
   )
   ok('sync 串行化（并发开关会互相踩）', /this\.queues\[panel\]/.test(float))
   ok('启动时把上次开着的浮窗都带回来', /async restore\(\)/.test(float) && /ensureFloats\(\)[\s\S]{0,120}\.restore\(\)/.test(main))
-  ok('主窗口关了要连浮窗一起收掉', /win\.on\('closed'[\s\S]{0,120}?floats\.closeAll\(\)/.test(main))
+  ok('主窗口关了要连浮窗一起收掉', /win\.on\('closed'[\s\S]{0,400}?floats\.closeAll\(\)/.test(main))
+  ok(
+    '退出时浮窗的开关和分组都留着（不然下次启动浮窗全收回软件里了 —— 用户实测）',
+    /shutdown\(\) \{[\s\S]{0,240}?this\.quitting = true/.test(float) &&
+      /if \(this\.quitting\) return[\s\S]{0,120}?this\.o\.patchConfig\(\{ panels: \{ \[panel\]: \{ opened: false \} \} \}\)/.test(float) &&
+      /floats\.shutdown\(\)/.test(main) &&
+      /app\.on\('before-quit'[\s\S]{0,200}?floats\?\.shutdown\(\)/.test(main),
+  )
   ok('并且不被浮窗吊住进程（主窗口没了就整个退出）', /win\.on\('closed'[\s\S]{0,260}?app\.quit\(\)/.test(main))
   /* 浮窗出了问题只能靠日志判案：它是不透明无边框窗，「开了但看不见」和「压根没开」
      长得不一样了，但「为什么没开」「开在哪儿」仍然只有日志知道。 */
@@ -1697,7 +1733,7 @@ function testFloatWindow() {
   )
   ok(
     '每一格顶上有一条看得见的抓手（用户说「哪里能拖不明确」）',
-    /className="float-pane__grip"/.test(shell) &&
+    /className=\{`float-pane__grip\$\{merged && p !== primary \? ' is-dot' : ''\}`\}/.test(shell) &&
       /onPointerDown=\{\(e\) => onGripDown\(e, p\)\}/.test(shell) &&
       /api\.float\?\.dragStart\?\.\(p\)/.test(shell) &&
       /\.float-pane__grip \{[\s\S]{0,200}?cursor: grab/.test(css) &&
@@ -1797,17 +1833,29 @@ function testFloatWindow() {
   )
   const vTree = tree.split('v', 0.5, tree.leaf('danmaku'), tree.leaf('viewers'))
   ok('先序第一个叶子就是宿主', JSON.stringify(tree.leavesOf(vTree)) === JSON.stringify(['danmaku', 'viewers']))
-  const vRects = tree.leafRects(vTree, { x: 0, y: 0, w: 400, h: 600 })
   ok(
-    '上下分叉：上面一半、下面一半',
-    vRects.danmaku.y === 0 && vRects.danmaku.h === 300 && vRects.viewers.y === 300 && vRects.viewers.h === 300,
+    '贴着整扇窗左右边的那一条优先给「放侧边」（上下合并的窗里交界那条全是上下，拖到侧边给不了侧边）',
+    /const SIDE = 0\.16/.test(float) &&
+      /const side = Math\.min\(lx, b\.width - lx\)/.test(float) &&
+      /edge: 'left'/.test(float) && /edge: 'right'/.test(float),
+    '用户实测：上下合并的窗口只给「并到中间上下」，没法放到侧边',
+  )
+  const vRects = tree.leafRects(vTree, { x: 0, y: 0, w: 400, h: 600 })
+  // 两格之间有 4px 的缝：上半 298、下半 298，缝从中间各扣一半（总高 600）
+  ok(
+    '上下分叉：两格各让出一半缝，中间的缝正好 4px',
+    vRects.danmaku.y === 0 &&
+      vRects.danmaku.h === 298 &&
+      vRects.viewers.y === 302 &&
+      vRects.viewers.h === 298 &&
+      vRects.viewers.y - vRects.danmaku.y - vRects.danmaku.h === 4,
     vRects,
   )
   const hTree = tree.split('h', 0.25, tree.leaf('danmaku'), tree.leaf('viewers'))
   const hRects = tree.leafRects(hTree, { x: 0, y: 0, w: 400, h: 600 })
   ok(
-    '左右分叉：左边按比例、右边补齐',
-    hRects.danmaku.w === 100 && hRects.viewers.x === 100 && hRects.viewers.w === 300,
+    '左右分叉：左边按比例让出缝、右边补齐',
+    hRects.danmaku.w === 99 && hRects.viewers.x === 103 && hRects.viewers.w === 297,
     hRects,
   )
   const three = tree.split('v', 0.5, hTree, tree.leaf('music'))
@@ -1890,16 +1938,43 @@ function testFloatWindow() {
     /armDragEnd/.test(shell) && /api\.float\?\.onDrag\?\.\(\(s\) => \{[\s\S]{0,120}?armDragEnd\(\)/.test(shell),
   )
   ok(
-    '每一格和那条缝都落在整设备像素上（半像素的边会让底部 UI 竖着拉时闪）',
-    /round\(nearest, calc\(/.test(shell) &&
-      /devicePixelRatio/.test(shell) &&
-      /snapToDevice/.test(shell) &&
-      /float-split__gap" style=\{\{ flex:/.test(shell) &&
-      /flex: 1 1 0/.test(css),
+    '每一格都落在整设备像素上（半像素的边会让底部 UI 竖着拉时闪）',
+    /devicePixelRatio/.test(dockLayout) &&
+      /export function snapPanes/.test(dockLayout) &&
+      /Math\.round\(v \* dpr\) \/ dpr/.test(dockLayout) &&
+      /onDidLayoutChange/.test(shell) &&
+      /snapPanes\(host\)/.test(shell),
+  )
+  ok(
+    '缝宽也吸到整设备像素（不然拉窗口时缝在 4/5/6 个设备像素之间抖）',
+    /export function gapCss/.test(dockLayout) && /Math\.round\(GAP_CSS \* dpr\)/.test(dockLayout),
+  )
+  ok(
+    '内容不许被格子裁掉（要贴到整设备像素的边上，就得允许它比格子宽那 0.4 个设备像素）',
+    /\.float-dv \.dv-groupview \{[\s\S]{0,160}?overflow: visible !important/.test(css),
+  )
+  ok(
+    '同方向的子分叉压平成一排（dockview 每下一层强制正交，嵌套二叉树会被摆反方向）',
+    /function flatten/.test(dockLayout) &&
+      /node\.dir !== dir/.test(dockLayout) &&
+      /flatCount/.test(dockLayout),
+    '用户实测：上下[礼物] / 上下[弹幕+观众] 被摆成了左右两格，预览跟实际对不上',
+  )
+  ok(
+    '接缝拖完的比例能从压平后的一排里还原回二叉树',
+    /spanOf/.test(dockLayout) && /flatCount\(node, dir\)/.test(dockLayout),
+  )
+  ok(
+    'dockview 每改一次格子位置就紧跟着吸一次（rAF 慢一帧，会被它把小数写回去）',
+    /export function watchPanes/.test(dockLayout) &&
+      /MutationObserver/.test(dockLayout) &&
+      /attributeFilter: \['style'\]/.test(dockLayout) &&
+      /watchPanes\(dockRef\.current\)/.test(shell),
   )
   ok(
     '缝按比例从两边各扣一半（两格才真的各占一半）',
-    /node\.r \* gap/.test(shell) && /calc\(1px \/ \$\{dpr\}\)/.test(shell),
+    /node\.r \* total - node\.r \* gap/.test(dockLayout) &&
+      /\(1 - node\.r\) \* total - \(1 - node\.r\) \* gap/.test(dockLayout),
   )
   ok(
     '每格内容做了布局 / 绘制隔离，底部 UI 单独成层（渲染别落在窗口边框后面）',
@@ -1907,10 +1982,36 @@ function testFloatWindow() {
       /\.float-composer,\s*\.vstage__ctrl \{[\s\S]{0,80}?will-change: transform/.test(css),
   )
   ok(
-    '渲染层按布局树摆格子，分叉中间留 4px 的缝',
-    /float-split__cell/.test(shell) &&
-      /float-split__gap/.test(shell) &&
-      /\.float-split__gap \{[\s\S]{0,120}?flex: 0 0 4px/.test(css),
+    '窗内布局交给 dockview：不要标签栏、面板不卸载、不开浮层 / popout',
+    /<DockviewReact/.test(shell) &&
+      /hideHeader: true/.test(dockLayout) &&
+      // 内容画在自己那一格（.dv-view）里：always 渲染器那层的几何是它自己算的，跟分割对不齐
+      !/renderer: 'always'/.test(dockLayout) &&
+      /disableFloatingGroups/.test(shell) &&
+      /disableDnd/.test(shell),
+  )
+  ok(
+    '每一格最小 40（dockview 默认 100×100 会累加，四个面板叠起来接缝就拖不动）',
+    /export const MIN_PANE = 40/.test(dockLayout) &&
+      /minimumWidth: MIN_PANE/.test(dockLayout) &&
+      /minimumHeight: MIN_PANE/.test(dockLayout),
+  )
+  ok(
+    '接缝拖完把新比例报给主进程落盘（只在真的拖过接缝之后）',
+    /readRatios\(cur, \(dockApi\.toJSON\(\) as any\)\?\.grid\?\.root\)/.test(shell) &&
+      /api\.float\?\.setLayout\?\.\(next\)/.test(shell) &&
+      /'float:setLayout'/.test(main) &&
+      /setLayout: \(layout\) => ipcRenderer\.invoke\('float:setLayout', layout\)/.test(preload) &&
+      /setLayout\(sender, layout\)/.test(float),
+  )
+  ok(
+    '主进程只收「面板集合没变、只是比例变了」的树',
+    /setLayout\(sender, layout\) \{[\s\S]{0,400}?panels\.length !== g\.panels\.length/.test(float) &&
+      /panels\.every\(\(p\) => g\.panels\.includes\(p\)\)/.test(float),
+  )
+  ok(
+    '合并窗里只有宿主那一格是长条抓手，其他格是圆点（悬停才展开）',
+    /is-dot/.test(shell) && /\.float-pane__grip\.is-dot::before \{[\s\S]{0,200}?width: 6px/.test(css),
   )
   ok(
     '预览几何用上一帧 + CSS 过渡（换落点时滑过去）',
@@ -5130,8 +5231,20 @@ function testVideoQueue() {
   // 主窗口和每个浮窗都是独立渲染进程、各自一份引擎；广播又不分窗口 ——
   // 不分归属的话开个音乐浮窗就是两份声音一起响。
   ok(
-    '同一时刻只有一个窗口出声（音乐浮窗 > 主窗口，其它浮窗永不拥有）',
-    /const ownsPlayback = isMusicFloat \|\| \(!isFloatWindow && !musicFloatOpen\)/.test(engine),
+    '同一时刻只有一个窗口出声（带音乐那一格的浮窗 > 主窗口，其它浮窗永不拥有）',
+    /const ownsPlayback = isFloatWindow \? hasMusicPane : !musicFloatOpen/.test(engine),
+  )
+  ok(
+    '播放权按「这扇窗的布局里有没有音乐这一格」判，不是按 URL —— 合并后音乐常常不是宿主，',
+    /l\.panels\.includes\('music'\)/.test(engine) &&
+      /api\.float\?\.layout\?\.\(\)/.test(engine) &&
+      /api\.float\?\.onLayout\?\.\(take\)/.test(engine),
+    '按 URL 判的话：主窗口看到音乐面板开着就不出声，这扇窗又因为不是 ?float=music 也不出声，' +
+      '两边都不响、点了播放没反应（用户实测）',
+  )
+  ok(
+    '播放权问出来之前别动播放器（否则先按「不是我的」停掉，之后只装载不出声）',
+    /ownerKnown/.test(engine) && /if \(!ready \|\| !ownerKnown\) return/.test(engine),
   )
   ok('非拥有者把本地元素安静停掉（浮窗开着时主窗口不当喇叭）', /if \(!ownsPlayback\) \{[\s\S]{0,200}?videoEl\.pause\(\)/.test(engine))
   ok(

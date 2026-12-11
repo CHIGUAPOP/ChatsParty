@@ -121,7 +121,15 @@ function leavesOf(node, out = []) {
   return out
 }
 
-/** 每个叶子在窗口里的矩形（窗口内坐标）。给命中测试和落点预览用 */
+/** 渲染层两格之间的那条缝（必须跟 src/float/dock-layout.ts 的 GAP_CSS 一致） */
+const GAP = 4
+
+/**
+ * 每个叶子在窗口里的矩形（窗口内坐标）。给命中测试和落点预览用。
+ *
+ * 必须跟渲染层（dock-layout 的 buildDockJson）用同一套算法 —— 每一半按比例让出自己
+ * 那份缝。不带缝的话预览画的框会比实际那一格大一圈，两边就对不上了。
+ */
 function leafRects(node, rect, out = {}) {
   if (!node) return out
   if (node.t === 'leaf') {
@@ -129,13 +137,13 @@ function leafRects(node, rect, out = {}) {
     return out
   }
   if (node.dir === 'v') {
-    const ha = Math.round(rect.h * node.r)
+    const ha = Math.max(0, Math.round(node.r * rect.h - node.r * GAP))
     leafRects(node.a, { x: rect.x, y: rect.y, w: rect.w, h: ha }, out)
-    leafRects(node.b, { x: rect.x, y: rect.y + ha, w: rect.w, h: rect.h - ha }, out)
+    leafRects(node.b, { x: rect.x, y: rect.y + ha + GAP, w: rect.w, h: rect.h - ha - GAP }, out)
   } else {
-    const wa = Math.round(rect.w * node.r)
+    const wa = Math.max(0, Math.round(node.r * rect.w - node.r * GAP))
     leafRects(node.a, { x: rect.x, y: rect.y, w: wa, h: rect.h }, out)
-    leafRects(node.b, { x: rect.x + wa, y: rect.y, w: rect.w - wa, h: rect.h }, out)
+    leafRects(node.b, { x: rect.x + wa + GAP, y: rect.y, w: rect.w - wa - GAP, h: rect.h }, out)
   }
   return out
 }
@@ -173,6 +181,9 @@ function isValidLayout(node, depth = 0) {
 const EDGE = 0.28
 /** 多格窗口底部 / 顶部正中间那一档：横向偏离中线不超过这个比例才算「中间」 */
 const MID = 0.2
+/** 多格窗口贴着整扇窗左右边的那一条：优先给「放侧边」（见 zoneOf） */
+const SIDE = 0.16
+const SIDE_MIN = 28
 /** 一格最少要有这么大（跟窗口的最小尺寸一致）。合并时宿主太小就长到刚好放得下两格 */
 const MIN_PANE_W = 220
 const MIN_PANE_H = 180
@@ -217,8 +228,18 @@ class FloatWindows {
     /** 正在进行的拖动 */
     this.drag = null
     this.dragTimer = null
+    /** 拖动期间别写配置（每帧都在挪窗口，写盘会把拖动拖成幻灯片） */
+    this.dragging = false
     /** 当前正亮着落点预览的那扇窗 */
     this.dockTarget = null
+    /**
+     * 应用要退了。
+     *
+     * 退出时浮窗也会被系统关掉 —— 要是照「用户手动关窗」那一套把 opened 拨成 false、
+     * 又把合并过的分组抹掉，下次启动就一片空白（用户实测：浮窗摆好退出，重开全收回软件里了）。
+     * 退出时只记位置，不动开关。
+     */
+    this.quitting = false
     /** 上一次发出去的落点预览（组 id + 内容）。拖动中每 16ms 都会算一次，
      *  落点没变就别再发 —— 渲染层收一次就要把整扇窗重画一遍 */
     this.lastDockKey = ''
@@ -507,6 +528,12 @@ class FloatWindows {
     if (idx < 0) return
     this.groups.splice(idx, 1)
     this.clearApplied(w.id)
+    // 随应用退出而关掉的，不算「用户把这一格收回了」——
+    // 开关和分组都得留着，下次启动原样摆回来（见 shutdown）
+    if (this.quitting) {
+      this.say(`${this.titleOf(g)}随应用退出了（下次启动原样摆回来）`)
+      return
+    }
     this.say(`${this.titleOf(g)}被关掉了（× 或窗框），内容回到弹幕姬`)
     const patch = { panels: {} }
     for (const p of g.panels) patch.panels[p] = { opened: false }
@@ -560,6 +587,8 @@ class FloatWindows {
       }
       this.pushLayout(g)
     }
+    // 退出时别把开关拨回关（见 shutdown）
+    if (this.quitting) return
     this.o.patchConfig({ panels: { [panel]: { opened: false } } })
     this.saveGroups()
     this.say(`${this.label(panel)}已收起，内容回到弹幕姬`)
@@ -568,6 +597,22 @@ class FloatWindows {
 
   closeAll() {
     for (const p of FLOAT_PANELS) this.close(p)
+  }
+
+  /**
+   * 应用要退出了：把位置记下来，但**别把开关拨回关**。
+   *
+   * 退出时浮窗也会被系统关掉（主窗口一没就 app.quit()，所有窗口跟着关）。
+   * 要是照「用户手动关窗」那一套处理，把 opened 拨成 false、再把合并过的分组抹掉，
+   * 下次启动就一片空白 —— 用户实测：浮窗摆好退出，重开全收回软件里了。
+   */
+  shutdown() {
+    if (this.quitting) return
+    this.quitting = true
+    // 位置还差最后一下（刚拖完就退出）的话，此刻补上
+    for (const g of [...this.groups]) this.flushPending(g)
+    // 分组和位置在这一刻落一次盘
+    this.saveGroups()
   }
 
   /** 收之前把两笔没落盘的都补上：旋钮刚拖完、位置刚拖完就关窗的话 */
@@ -689,6 +734,9 @@ class FloatWindows {
 
   /** 攒一下再落盘：拖动中每帧写一次配置，拖动会变成幻灯片 */
   scheduleRemember(g) {
+    // 手动拖动期间每帧都在挪窗口 —— 这时候写配置要走「加密落盘 + 全量广播」，
+    // 每 400ms 一次，拖动就会顿一下。松手时 dragEnd 会补记一次。
+    if (this.dragging) return
     if (this.rememberTimers[g.id]) clearTimeout(this.rememberTimers[g.id])
     this.rememberTimers[g.id] = setTimeout(() => {
       this.rememberTimers[g.id] = null
@@ -775,11 +823,48 @@ class FloatWindows {
     return { layout: g.layout, panels: g.panels }
   }
 
+  /**
+   * 渲染层拖完接缝：把这扇窗的布局比例改成新的。
+   *
+   * 只收「面板集合一模一样、只是比例变了」的树 —— 结构（合并 / 拆分 / 收起哪几格）
+   * 归主进程管，渲染层只负责把接缝拖出来的比例报回来。落盘走 saveGroups，
+   * 单格窗口没有比例可记，直接算成功。
+   */
+  setLayout(sender, layout) {
+    const g = this.groupOfSender(sender)
+    if (!g) return false
+    if (!isValidLayout(layout)) return false
+    const panels = leavesOf(layout)
+    if (panels.length !== g.panels.length) return false
+    if (!panels.every((p) => g.panels.includes(p))) return false
+    g.layout = layout
+    if (g.panels.length > 1) this.saveGroups()
+    return true
+  }
+
   /* ------------------------------ 拖动与合并 ------------------------------ */
 
   cursor(at, screen) {
     if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) return at
     return screen.getCursorScreenPoint()
+  }
+
+  /** 窗口现在在哪块屏幕上 —— 按窗口中心找，跟 Chromium 换算 bounds 用的是同一套 */
+  displayOf(w, screen, b) {
+    try {
+      const bb = b || w.getBounds()
+      return screen.getDisplayNearestPoint({
+        x: Math.round(bb.x + bb.width / 2),
+        y: Math.round(bb.y + bb.height / 2),
+      })
+    } catch {
+      return null
+    }
+  }
+
+  scaleOf(d) {
+    const n = Number(d && d.scaleFactor)
+    return Number.isFinite(n) && n > 0 ? n : 1
   }
 
   /**
@@ -791,21 +876,42 @@ class FloatWindows {
    */
   async dragStart(sender, panel, at) {
     if (this.drag) this.dragEnd()
+    this.dragging = true
     let g = this.groupOfSender(sender)
-    if (!g) return false
+    if (!g) {
+      this.dragging = false
+      return false
+    }
     if (!g.panels.includes(panel)) panel = g.panels[0]
     // 合并窗里抓的是**非宿主**的那一格：先把这一格拆成独立窗口，再拖它。
     // 抓宿主（第一格）= 整扇窗一起动 —— 合并之后要挪位置，拖的是「这扇窗」而不是某一格；
     // 只有「把某一格拖出去」才该拆（用户点名：拖首个窗的横杠得一起移动）。
     if (g.panels.length > 1 && panel !== g.panels[0]) {
       const detached = await this.detach(g, panel)
-      if (!detached) return false
+      if (!detached) {
+        this.dragging = false
+        return false
+      }
       g = detached
     }
     const { screen } = require('electron')
     const cur = this.cursor(at, screen)
     const [x, y] = g.win.getPosition()
-    this.drag = { group: g, dx: cur.x - x, dy: cur.y - y, target: null, at: at || null }
+    const [width, height] = g.win.getSize()
+    // 物理尺寸：窗口换到缩放不同的屏幕上时按它折回 DIP，占的地方才不会变
+    const d0 = this.displayOf(g.win, screen)
+    const sf0 = this.scaleOf(d0)
+    this.drag = {
+      group: g,
+      dx: cur.x - x,
+      dy: cur.y - y,
+      physW: width * sf0,
+      physH: height * sf0,
+      target: null,
+      at: at || null,
+      lastCursor: null,
+      lastHitKey: '',
+    }
     try {
       // 拖着的时候必须压在最上面，不然会被目标窗口盖住
       g.win.setAlwaysOnTop(true, 'screen-saver')
@@ -814,7 +920,10 @@ class FloatWindows {
     }
     this.sendDrag(true)
     if (this.dragTimer) clearInterval(this.dragTimer)
-    this.dragTimer = setInterval(() => this.dragTick(), 16)
+    // 跟着屏幕刷新率走：60Hz 的屏 16ms 一次，144Hz 的屏 7ms 一次。
+    // 固定 16ms 在高刷屏上每帧只挪 1/2.4 的距离，看着就是拖影。
+    const hz = Number(d0 && d0.displayFrequency) || 60
+    this.dragTimer = setInterval(() => this.dragTick(), Math.min(16, Math.max(6, Math.round(1000 / hz))))
     this.dragTick()
     return true
   }
@@ -829,14 +938,39 @@ class FloatWindows {
     }
     const { screen } = require('electron')
     const c = this.cursor(d.at, screen)
-    try {
-      w.setPosition(Math.round(c.x - d.dx), Math.round(c.y - d.dy))
-    } catch {
-      /* noop */
+    const b = w.getBounds()
+    /**
+     * 物理尺寸守恒。
+     *
+     * `setPosition` 内部是拿窗口**当前的** DIP 尺寸再设一遍；窗口跨到缩放不同的屏幕上时
+     * 系统会按 DPICHANGED 改它的尺寸，于是「读回来的尺寸」和「写进去的尺寸」互相喂，
+     * 每帧都按新缩放再放大一次 —— 用户实测的「按住不放还会缓慢变大」就是这么来的。
+     * 这里每帧都从**拖动开始时的物理大小**重新折算，尺寸不可能累积变大。
+     */
+    const sf = this.scaleOf(this.displayOf(w, screen, b))
+    const width = Math.max(220, Math.round(d.physW / sf))
+    const height = Math.max(180, Math.round(d.physH / sf))
+    const x = Math.round(c.x - d.dx)
+    const y = Math.round(c.y - d.dy)
+    // 位置大小都没变就别碰窗口：setBounds 每次都要过一遍系统消息
+    if (b.x !== x || b.y !== y || b.width !== width || b.height !== height) {
+      try {
+        w.setBounds({ x, y, width, height })
+      } catch {
+        /* noop */
+      }
     }
+    // 光标没动、别的窗也没动 → 落点不会变，这一轮的命中测试可以省掉
+    if (d.lastCursor && d.lastCursor.x === c.x && d.lastCursor.y === c.y) return
+    d.lastCursor = { x: c.x, y: c.y }
     const hit = this.hitTest(c, d.group)
-    if (hit) this.sendDock(hit.group, this.previewRect(hit))
-    else this.sendDock(null)
+    const key = hit ? `${hit.group.id}:${hit.kind}:${hit.panel || ''}:${hit.edge}` : ''
+    // 落点没换就别重算预览、也别重发（渲染层收一次就要把整扇窗重画一遍）
+    if (key !== d.lastHitKey) {
+      d.lastHitKey = key
+      if (hit) this.sendDock(hit.group, this.previewRect(hit))
+      else this.sendDock(null)
+    }
     d.target = hit
   }
 
@@ -849,6 +983,7 @@ class FloatWindows {
       this.dragTimer = null
     }
     this.drag = null
+    this.dragging = false
     this.sendDock(null)
     this.sendDrag(false)
     const g = d.group
@@ -915,6 +1050,21 @@ class FloatWindows {
     const rx = (lx - r.x) / r.w
     const ry = (ly - r.y) / r.h
     const name = this.label(panel)
+    /**
+     * 贴着**整扇窗**左右边的那一条：优先给「放侧边」。
+     *
+     * 以前一律先判上下再判左右 —— 上下合并的窗口里，两格交界那一整条（上面那格的下边缘
+     * + 下面那格的上边缘）全被归给「并到上/下方」，光标拖到侧边也只给上下（用户实测）。
+     * 侧边是「这扇窗的边」，比「这一格自己的边」更接近用户的意图。
+     */
+    if (names.length > 1) {
+      const side = Math.min(lx, b.width - lx)
+      if (side <= Math.max(SIDE_MIN, b.width * SIDE)) {
+        return lx <= b.width - lx
+          ? { kind: 'leaf', panel, edge: 'left', label: `并到「${name}」左侧` }
+          : { kind: 'leaf', panel, edge: 'right', label: `并到「${name}」右侧` }
+      }
+    }
     if (ry >= 1 - EDGE) return { kind: 'leaf', panel, edge: 'bottom', label: `并到「${name}」下方` }
     if (ry <= EDGE) return { kind: 'leaf', panel, edge: 'top', label: `并到「${name}」上方` }
     if (rx <= EDGE) return { kind: 'leaf', panel, edge: 'left', label: `并到「${name}」左侧` }

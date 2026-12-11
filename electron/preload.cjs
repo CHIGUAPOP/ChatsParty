@@ -132,6 +132,8 @@ const api = {
     /** 这扇浮窗现在是什么布局（合并过的话有好几格） */
     layout: () => ipcRenderer.invoke('float:layout'),
     onLayout: (cb) => on('float:layout', cb),
+    /** 拖完接缝：把新的比例告诉主进程落盘（只改比例，结构不动） */
+    setLayout: (layout) => ipcRenderer.invoke('float:setLayout', layout),
     /** 按住抓手开始拖动 / 松手。主进程按光标位置挪窗口 */
     dragStart: (panel, at) => ipcRenderer.invoke('float:drag:start', panel, at),
     dragEnd: () => ipcRenderer.invoke('float:drag:end'),

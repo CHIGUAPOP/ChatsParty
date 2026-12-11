@@ -88,10 +88,13 @@ const DOM_PROBE = [
   'JSON.stringify({',
   '  panes: document.querySelectorAll(".float-pane").length,',
   '  grips: document.querySelectorAll(".float-pane__grip").length,',
-  '  splits: document.querySelectorAll(".float-split").length,',
-  '  v: document.querySelectorAll(".float-split--v").length,',
-  '  h: document.querySelectorAll(".float-split--h").length,',
-  '  gaps: document.querySelectorAll(".float-split__gap").length,',
+  '  dots: document.querySelectorAll(".float-pane__grip.is-dot").length,',
+  '  sashes: document.querySelectorAll(".dv-sash").length,',
+  '  v: document.querySelectorAll(".dv-split-view-container.dv-vertical").length,',
+  '  h: document.querySelectorAll(".dv-split-view-container.dv-horizontal").length,',
+  '  overlays: document.querySelectorAll(".dv-render-overlay").length,',
+  '  inView: [...document.querySelectorAll(".float-pane")].every((el) => !!el.closest(".dv-view")),',
+  '  headers: [...document.querySelectorAll(".dv-tabs-and-actions-container")].map((el) => el.offsetHeight),',
   '})',
 ].join('\n')
 
@@ -148,11 +151,11 @@ const PANES_PROBE = [
   '    const r = el.getBoundingClientRect()',
   '    return { x: r.x, y: r.y, w: r.width, h: r.height }',
   '  })',
-  '  const gaps = [...document.querySelectorAll(".float-split__gap")].map((el) => {',
+  '  const gaps = [...document.querySelectorAll(".dv-sash")].map((el) => {',
   '    const r = el.getBoundingClientRect()',
   '    return { w: r.width, h: r.height }',
   '  })',
-  '  const sp = document.querySelector(".float-split")',
+  '  const sp = document.querySelector(".dv-shell")',
   '  const sr = sp ? sp.getBoundingClientRect() : null',
   '  return JSON.stringify({',
   '    panes,',
@@ -183,6 +186,20 @@ async function rectOf(w, sel) {
 async function panes(w) {
   return JSON.parse(await js(w, PANES_PROBE))
 }
+
+/** 两格是不是上下叠着 —— dockview 的容器 class 数不可靠（外壳会多包几层），只能量格子 */
+const isStacked = (d) =>
+  d.panes.length === 2 &&
+  d.panes.every((p) => Math.abs(p.x - d.panes[0].x) < 1 && Math.abs(p.w - d.panes[0].w) < 1) &&
+  Math.max(d.panes[0].y, d.panes[1].y) >= Math.min(d.panes[0].y + d.panes[0].h, d.panes[1].y + d.panes[1].h) - 1
+/** 两格是不是左右并排 */
+const isSideBySide = (d) =>
+  d.panes.length === 2 &&
+  d.panes.every((p) => Math.abs(p.y - d.panes[0].y) < 1 && Math.abs(p.h - d.panes[0].h) < 1) &&
+  Math.max(d.panes[0].x, d.panes[1].x) >= Math.min(d.panes[0].x + d.panes[0].w, d.panes[1].x + d.panes[1].w) - 1
+/** 横着的接缝（分开上下两格）/ 竖着的接缝（分开左右两格）各几条 */
+const hSashes = (d) => d.gaps.filter((s) => s.w > s.h).length
+const vSashes = (d) => d.gaps.filter((s) => s.h > s.w).length
 
 async function openFloat(panel) {
   await js(mainWindow(), 'window.chatsparty.float.open(' + JSON.stringify(panel) + ')')
@@ -283,6 +300,7 @@ async function main() {
   ok('两扇窗都还在（屏幕顶上不是落点）', floats().length === 2, floats().length)
 
   console.log('[7] 拖到 A 底部 → 上下合并，与 A 等宽，且**不拉长**')
+  await js(A, 'document.querySelector(".float-pane").dataset.mark = "keep"')
   const ab = A.getBounds()
   await dragStart(B, 'viewers', { x: ab.x + Math.round(ab.width * 0.5), y: ab.y + Math.round(ab.height * 0.9) })
   await wait(340)
@@ -301,7 +319,18 @@ async function main() {
   ok('与宿主等宽', mb.width === ab.width, { got: mb.width, want: ab.width })
   ok('高度没被拉长（还是宿主原来那么高）', mb.height === ab.height, { got: mb.height, want: ab.height })
   const d2 = await dom(M)
-  ok('渲染层摆出两格 + 一条上下分叉', d2.panes === 2 && d2.grips === 2 && d2.v === 1 && d2.h === 0 && d2.gaps === 1, d2)
+  const g2 = await panes(M)
+  ok(
+    '渲染层摆出两格 + 一条上下分叉（接缝是 dockview 的 sash）',
+    d2.panes === 2 && d2.grips === 2 && isStacked(g2) && d2.sashes === 1 && d2.inView && d2.overlays === 0,
+    { d2, panes: g2.panes },
+  )
+  ok('标签栏全隐藏（内容铺满整格）', d2.headers.every((h) => h === 0), d2.headers)
+  ok('只有宿主那一格是长条抓手，另一格是圆点', d2.dots === 1, d2)
+  ok(
+    '合并只是重摆布局，宿主那一格的面板没被卸载（标记还在）',
+    (await js(M, 'document.querySelectorAll(".float-pane[data-mark=keep]").length')) === 1,
+  )
   const cfg = hook.store.get().float.panels
   ok('被并进来的那一格继承了宿主的透明度', Math.abs(Number(cfg.viewers.opacity) - 0.5) < 0.001, cfg.viewers)
   ok('被并进来的那一格继承了宿主的字号', cfg.viewers.scale === 120, cfg.viewers)
@@ -314,6 +343,9 @@ async function main() {
   for (let h = 600; h >= 420; h -= 4) {
     M.setBounds({ x: M.getBounds().x, y: M.getBounds().y, width: 400, height: h })
     await wait(60)
+    // 等两帧：dockview 是收到 resize 之后才重排的（ResizeObserver 回调里改内联样式），
+    // 量早了会量到上一档的格子 —— 那不是布局错，是量早了
+    await js(M, 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))')
     mrows.push({ h, d: await panes(M) })
   }
   // CSS 像素 → 设备像素。窗口字号是 zoom，「整不整」必须按设备像素算
@@ -325,8 +357,8 @@ async function main() {
   ok('这扇窗的字号确实不是 100%（否则量不出设备像素这回事）', mrows.every((x) => x.d.dpr > 1.1), mrows[0].d.dpr)
   ok('够多档高度是整设备像素的容器（不然整像素断言没意义）', wholeRows.length >= 8, wholeRows.length)
   ok(
-    '分叉中间那条缝落在整设备像素上（约 4 个 CSS 像素）',
-    wholeRows.every((x) => x.d.gaps.length === 1 && whole(dev(x.d.gaps[0].h, x.d)) && Math.abs(x.d.gaps[0].h - 4) < 1),
+    '分叉中间那条接缝约 4 个 CSS 像素（dockview 自己摆，我们只吸附格子）',
+    wholeRows.every((x) => x.d.gaps.length === 1 && Math.abs(x.d.gaps[0].h - 4) < 1),
     wholeRows.map((x) => +dev(x.d.gaps[0].h, x.d).toFixed(3)),
   )
   ok(
@@ -346,12 +378,12 @@ async function main() {
   )
   ok(
     '最底下那一格始终贴着分叉底边（= 窗口底边）',
-    mrows.every((x) => {
+    wholeRows.every((x) => {
       if (!x.d.split) return false
       const bottom = Math.max(...x.d.panes.map((p) => p.y + p.h))
       return Math.abs(dev(x.d.split.y + x.d.split.h - bottom, x.d)) < 0.08
     }),
-    mrows.map((x) => {
+    wholeRows.map((x) => {
       if (!x.d.split) return null
       const bottom = Math.max(...x.d.panes.map((p) => p.y + p.h))
       return +dev(x.d.split.y + x.d.split.h - bottom, x.d).toFixed(3)
@@ -411,7 +443,8 @@ async function main() {
   const m2 = M2.getBounds()
   ok('窗口没有被拉长（还是宿主原来的尺寸）', m2.width === db.width && m2.height === db.height, { got: [m2.width, m2.height], want: [db.width, db.height] })
   const d3 = await dom(M2)
-  ok('渲染层摆出左右分叉', d3.panes === 2 && d3.h === 1 && d3.v === 0, d3)
+  const g3 = await panes(M2)
+  ok('渲染层摆出左右分叉', d3.panes === 2 && d3.sashes === 1 && isSideBySide(g3), { d3, panes: g3.panes })
 
   console.log('[12] 拖到「左右合并的浮窗」底部正中间 → 左上 / 右上 / 底部三格')
   const G = await openFloat('gifts')
@@ -434,13 +467,16 @@ async function main() {
     const m3 = M2.getBounds()
     ok('三格也没有把窗口拉长', m3.width === m2b.width && m3.height === m2b.height, { got: [m3.width, m3.height], want: [m2b.width, m2b.height] })
     const d4 = await dom(M2)
-    ok('渲染层摆出三格（一个左右分叉 + 一个上下分叉）', d4.panes === 3 && d4.grips === 3 && d4.h === 1 && d4.v === 1, d4)
     const g4 = await panes(M2)
+    ok(
+      '渲染层摆出三格（一个左右分叉 + 一个上下分叉，两条接缝）',
+      d4.panes === 3 && d4.grips === 3 && d4.sashes === 2 && d4.inView && d4.overlays === 0 && hSashes(g4) === 1 && vSashes(g4) === 1,
+      { d4, gaps: g4.gaps },
+    )
     const wholeAt = (v, dpr) => Math.abs(v * dpr - Math.round(v * dpr)) < 0.08
     ok(
       '三格的每一条边都落在整设备像素上（嵌套分叉也一样）',
-      g4.panes.every((p) => wholeAt(p.x, g4.dpr) && wholeAt(p.y, g4.dpr) && wholeAt(p.w, g4.dpr) && wholeAt(p.h, g4.dpr)) &&
-        g4.gaps.every((gp) => wholeAt(Math.min(gp.w, gp.h), g4.dpr)),
+      g4.panes.every((p) => wholeAt(p.x, g4.dpr) && wholeAt(p.y, g4.dpr) && wholeAt(p.w, g4.dpr) && wholeAt(p.h, g4.dpr)),
       g4.panes.map((p) => [+(p.x * g4.dpr).toFixed(2), +(p.y * g4.dpr).toFixed(2), +(p.w * g4.dpr).toFixed(2), +(p.h * g4.dpr).toFixed(2)]),
     )
     const gs = hook.store.get().float.groups
@@ -458,7 +494,57 @@ async function main() {
     ok('渲染层也回到两格', (await dom(M2)).panes === 2, await dom(M2))
   }
 
-  console.log('[14] 全部收起')
+  console.log('[14] 接缝能拖：拖完比例落盘，主进程只收同结构的树')
+  const g0 = await panes(M2)
+  const sashList = JSON.parse(
+    await js(
+      M2,
+      'JSON.stringify([...document.querySelectorAll(".dv-sash")].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }))',
+    ),
+  )
+  ok('这扇窗里有接缝可拖', sashList.length >= 1, sashList.length)
+  const ratiosOf = (n, out = []) => {
+    if (!n || n.t !== 'split') return out
+    out.push(n.r)
+    ratiosOf(n.a, out)
+    ratiosOf(n.b, out)
+    return out
+  }
+  const before = ratiosOf(hook.store.get().float.groups?.[0]?.layout)
+  // sendInputEvent 的坐标是窗口 DIP，getBoundingClientRect 是 CSS 像素（窗口自身有 zoom）
+  const zoom = M2.webContents.getZoomFactor()
+  const s0 = sashList[0]
+  const sx = Math.round((s0[0] + s0[2] / 2) * zoom)
+  const sy = Math.round((s0[1] + s0[3] / 2) * zoom)
+  // 横着的接缝分开上下两格 → 竖着拖；竖着的接缝分开左右两格 → 横着拖
+  const along = s0[2] > s0[3] ? { dx: 0, dy: -1 } : { dx: -1, dy: 0 }
+  const at = (i) => ({ x: sx + along.dx * i * 10, y: sy + along.dy * i * 10 })
+  M2.webContents.sendInputEvent({ type: 'mouseDown', x: sx, y: sy, button: 'left', clickCount: 1 })
+  await wait(80)
+  for (let i = 1; i <= 8; i++) {
+    M2.webContents.sendInputEvent({ type: 'mouseMove', x: at(i).x, y: at(i).y, button: 'left' })
+    await wait(30)
+  }
+  M2.webContents.sendInputEvent({ type: 'mouseUp', x: at(8).x, y: at(8).y, button: 'left', clickCount: 1 })
+  await wait(700)
+  const g1 = await panes(M2)
+  ok(
+    '拖接缝之后真的有格子变了尺寸',
+    g1.panes.some((p, i) => Math.abs(p.h - g0.panes[i].h) > 8 || Math.abs(p.w - g0.panes[i].w) > 8),
+    { before: g0.panes.map((p) => [Math.round(p.w), Math.round(p.h)]), after: g1.panes.map((p) => [Math.round(p.w), Math.round(p.h)]) },
+  )
+  const after = ratiosOf(hook.store.get().float.groups?.[0]?.layout)
+  ok(
+    '新比例落进了 float.groups（关掉再开还在）',
+    after.length === before.length && after.length >= 1 && after.some((r, i) => Math.abs(r - before[i]) > 0.02),
+    { before, after },
+  )
+  ok(
+    '主进程只收「面板集合没变」的树（换一格就拒绝）',
+    (await js(M2, 'window.chatsparty.float.setLayout({ t: "leaf", p: "music" })')).ok === false,
+  )
+
+  console.log('[15] 全部收起')
   for (const p of ['danmaku', 'viewers', 'gifts', 'music']) {
     try {
       await js(mw, 'window.chatsparty.float.close(' + JSON.stringify(p) + ')')

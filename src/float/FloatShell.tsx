@@ -1,4 +1,7 @@
 import React from 'react'
+import { DockviewReact } from 'dockview-react'
+import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
+import 'dockview/dist/styles/dockview.css'
 import {
   api,
   AppConfig,
@@ -17,6 +20,7 @@ import ViewersList from '../components/ViewersList'
 import PaidHistory from '../components/PaidHistory'
 import MusicConsole from '../components/MusicConsole'
 import { EventRow } from '../pages/DanmakuPage'
+import { buildDockJson, firstPanel, gapCss, leavesOf, ratiosMoved, readRatios, snapPanes, watchPanes } from './dock-layout'
 
 /**
  * 桌面浮窗外壳。
@@ -26,6 +30,9 @@ import { EventRow } from '../pages/DanmakuPage'
  * 一模一样（同一套 M3 设计令牌、同一批组件），不存在「第二套渲染」。
  *
  * 一扇窗里可以有好几格：主进程给一棵布局树（上下 / 左右分叉），这里照着摆。
+ * 摆格子的是 dockview —— 它只管「窗内怎么分」，接缝可以直接拖；
+ * 分组、窗口、跨窗合并、位置大小仍然全在主进程那边（拖到别的浮窗边上合并）。
+ *
  * 拖动是手动的 —— 每一格顶上有一条抓手，按住它主进程就按光标位置挪窗口；
  * 拖到别的浮窗边上时那扇窗会亮起落点预览，松手就合并。
  *
@@ -34,62 +41,32 @@ import { EventRow } from '../pages/DanmakuPage'
  * 窗口级 setOpacity —— CSS 淡化在不透明底板上透不到窗后的桌面。
  */
 
-/** 分叉中间那条缝的宽度（CSS 像素）。写进内联之前会先吸附到整设备像素 */
-const GAP_CSS = 4
-
 /**
- * 设备像素比 = 窗口字号（zoom）× 显示器缩放。
+ * dockview 的主题：只借它的分割与接缝，标签栏一律隐藏（见 dock-layout 的 hideHeader）。
  *
- * 「边落没落在整像素上」只看它：字号 120% 时 1 个 CSS 像素是 1.2 个设备像素，
- * 按 CSS 像素取整等于没取整 —— 竖着拉窗口时每帧的小数部分都在变，
- * 底部那条 UI 的边就会一像素一像素地闪（用户实测：横向不抖、竖向抖）。
+ * 缝宽是状态而不是常量：字号变了 dpr 就变，缝得跟着吸到整设备像素，
+ * 否则缝会在 4/5/6 个设备像素之间来回跳（见下面的 dpr 监视）。
  */
-const dprOf = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)
-
-/** 把一段 CSS 长度吸附到整设备像素上（返回的还是 CSS 像素） */
-const snapToDevice = (css: number) => Math.max(1, Math.round(css * dprOf())) / dprOf()
-
-/** 布局树 → 格子。分叉按 r 分配比例，中间隔一条缝 */
-function LayoutView({
-  node,
-  render,
-}: {
-  node: FloatLayoutNode
-  render: (p: FloatPanel) => React.ReactNode
-}) {
-  if (node.t === 'leaf') return <>{render(node.p)}</>
-  const dpr = dprOf()
-  const gap = snapToDevice(GAP_CSS)
-  return (
-    <div className={`float-split float-split--${node.dir}`}>
-      {/* 前一半落在**整设备像素**上，后一半把剩下的全拿走（剩下的自然也是整的）。
-          按 flex-grow 平分的话两格会算出半个设备像素；按 CSS 像素 round 的话，
-          字号不是整数时照样是半像素。缝也按比例从两边各扣一半，两格才真的各占一半。
-          浏览器不支持 round() 时这条内联声明整条作废，退回 CSS 里的按比例分。 */}
-      <div
-        className="float-split__cell"
-        style={{
-          flex: `0 0 round(nearest, calc(${(node.r * 100).toFixed(4)}% - ${(node.r * gap).toFixed(4)}px), calc(1px / ${dpr}))`,
-        }}
-      >
-        <LayoutView node={node.a} render={render} />
-      </div>
-      <div className="float-split__gap" style={{ flex: `0 0 ${gap}px` }} />
-      <div className="float-split__cell">
-        <LayoutView node={node.b} render={render} />
-      </div>
-    </div>
-  )
+const DOCK_THEME = {
+  name: 'cp-float',
+  className: 'cp-float-dock',
+  colorScheme: 'dark' as const,
 }
+
+/** 面板内容交给外壳画（外壳知道每一格该是什么）。dockview 用 portal 渲染，上下文能传进去 */
+const PaneCtx = React.createContext<(p: FloatPanel) => React.ReactNode>(() => null)
+
+function DockPane(props: IDockviewPanelProps) {
+  const render = React.useContext(PaneCtx)
+  return <>{render(props.api.id as FloatPanel)}</>
+}
+
+/** 组件表必须是稳定的引用：变了 dockview 会把面板整个重建 */
+const DOCK_COMPONENTS = { pane: DockPane }
 
 /** 窗口内坐标 → 百分比。窗口自身有 zoom（字体大小），DIP 不能直接当 CSS 像素 */
 const pct = (v: number | undefined, total: number | undefined) =>
   v === undefined || !total ? '0%' : `${(v / total) * 100}%`
-
-/** 布局树里第一个叶子 —— 也就是这扇窗的「宿主」，旋钮取它的值 */
-function firstPanel(node: FloatLayoutNode): FloatPanel {
-  return node.t === 'leaf' ? node.p : firstPanel(node.a)
-}
 
 export default function FloatShell({ panel }: { panel: FloatPanel }) {
   const [config, setConfig] = React.useState<AppConfig | null>(null)
@@ -105,6 +82,14 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
   // 头像 data URL 到位后强制重渲染一次（跟主窗口同一套管线）
   const [, setFaceTick] = React.useState(0)
   const listRef = React.useRef<HTMLDivElement>(null)
+
+  /** dockview 就绪后把 api 存下来，布局树变了就照着搭一遍 */
+  const [dockApi, setDockApi] = React.useState<DockviewApi | null>(null)
+  /** 主题里的缝宽跟着 dpr 走（字号变了 dpr 就变） */
+  const [dockTheme, setDockTheme] = React.useState(() => ({ ...DOCK_THEME, gap: gapCss() }))
+  const dockRef = React.useRef<HTMLDivElement>(null)
+  /** 最后一次搭进 dockview 的那棵树 —— 接缝拖完从这里换算新比例 */
+  const treeRef = React.useRef<FloatLayoutNode>({ t: 'leaf', p: panel })
 
   const notify = React.useCallback((message: string, error?: boolean) => {
     setToast({ message, error })
@@ -189,12 +174,116 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
     listRef.current.scrollTop = listRef.current.scrollHeight
   }, [events, autoScroll])
 
-  // 落点预览的几何用「上一帧」的矩形：换落点时靠 CSS 过渡滑过去，才叫预见性
+  // 落点预览的几何用「上一帧」的矩形：换落点时靠 CSS 过渡滑过去，才叫预见性。
+  // 但**刚从暗掉回来**时不能滑 —— 上一次那个矩形早就没有预览了，从它滑过来等于凭空指了一段路。
+  const [dockSnap, setDockSnap] = React.useState(false)
+  const dockShown = React.useRef(false)
   React.useEffect(() => {
-    if (dock) setDockRect(dock)
+    if (!dock) {
+      dockShown.current = false
+      return
+    }
+    setDockRect(dock)
+    setDockSnap(!dockShown.current)
+    dockShown.current = true
   }, [dock])
+  // 落位那一帧关掉过渡，下一帧再打开（后面换落点照样滑）
+  React.useEffect(() => {
+    if (!dockSnap) return
+    const id = window.requestAnimationFrame(() => setDockSnap(false))
+    return () => window.cancelAnimationFrame(id)
+  }, [dockSnap])
+
+  const onReady = React.useCallback((e: { api: DockviewApi }) => setDockApi(e.api), [])
+
+  /** 主进程给了新的布局树（或 dockview 刚就绪）：照着搭一遍 */
+  React.useEffect(() => {
+    const host = dockRef.current
+    if (!dockApi || !host) return
+    const r = host.getBoundingClientRect()
+    if (r.width < 2 || r.height < 2) return
+    treeRef.current = layout
+    try {
+      // 复用现有面板：重建布局不该把弹幕列表的滚动位置、播放器状态弄丢
+      dockApi.fromJSON(buildDockJson(layout, r.width, r.height) as any, { reuseExistingPanels: true })
+    } catch (e) {
+      console.error('[float] 窗内布局没搭起来', e)
+      return
+    }
+    snapPanes(host)
+  }, [dockApi, layout])
+
+  /** dockview 一改格子位置就紧跟着吸一次（MutationObserver 比 rAF 早一帧，见 dock-layout） */
+  React.useEffect(() => watchPanes(dockRef.current), [])
+
+  /** 字号变了 dpr 就变，缝宽得跟着重算 —— 否则缝会在 4/5/6 个设备像素之间抖 */
+  React.useEffect(() => {
+    let last = gapCss()
+    const check = () => {
+      const g = gapCss()
+      if (Math.abs(g - last) < 1e-6) return
+      last = g
+      setDockTheme({ ...DOCK_THEME, gap: g })
+    }
+    window.addEventListener('resize', check)
+    const id = window.setInterval(check, 500)
+    return () => {
+      window.removeEventListener('resize', check)
+      window.clearInterval(id)
+    }
+  }, [])
+
+  /** 布局变了（接缝拖过 / 窗口拉过）：兜底再吸一次 */
+  React.useEffect(() => {
+    const host = dockRef.current
+    if (!dockApi || !host) return
+    const off = dockApi.onDidLayoutChange(() => {
+      window.requestAnimationFrame(() => snapPanes(host))
+    })
+    return () => off.dispose()
+  }, [dockApi])
+
+  /**
+   * 接缝松手：把新比例报给主进程落盘。
+   *
+   * 只在真的拖过接缝之后才算 —— 窗口缩放也会触发布局变化，但那时候比例没变，
+   * 没必要为它写一次配置。
+   */
+  React.useEffect(() => {
+    const host = dockRef.current
+    if (!dockApi || !host) return
+    let onSash = false
+    const down = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null
+      onSash = Boolean(t && t.closest('.dv-sash'))
+    }
+    const up = () => {
+      if (!onSash) return
+      onSash = false
+      const cur = treeRef.current
+      if (cur.t === 'leaf') return
+      let next: FloatLayoutNode
+      try {
+        next = readRatios(cur, (dockApi.toJSON() as any)?.grid?.root)
+      } catch {
+        return
+      }
+      if (!ratiosMoved(cur, next, 1e-4)) return
+      treeRef.current = next
+      api.float?.setLayout?.(next)?.catch?.(() => {})
+    }
+    host.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      host.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  }, [dockApi])
 
   const primary = firstPanel(layout)
+  const merged = leavesOf(layout).length > 1
   const me = fs?.panels?.[primary]
 
   const closeFloat = async (p: FloatPanel) => {
@@ -298,9 +387,10 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
 
     return (
       <div className="float-pane" key={p}>
-        {/* 抓手：这一格顶上的一条。中间那颗小横条一直看得见 —— 用户说「哪里能拖不明确」 */}
+        {/* 抓手：这一格顶上的一条。宿主那一格（拖它 = 整扇窗一起走）保持长条；
+            合并窗里其他几格平时只露一颗圆点，鼠标移上去才展开成横杠。 */}
         <div
-          className="float-pane__grip"
+          className={`float-pane__grip${merged && p !== primary ? ' is-dot' : ''}`}
           title="按住这里拖动；拖到别的浮窗的边上可以合并，拖到空白处只是挪位置"
           onPointerDown={(e) => onGripDown(e, p)}
         />
@@ -376,12 +466,23 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
       <div className={`float-shell${dim ? ' is-dim' : ''}${dragging ? ' is-dragging' : ''}`}>
         {/* 透明度走主进程的窗口级 setOpacity（CSS 淡化透不到窗后的桌面） */}
         <div className="float-content">
-          <LayoutView node={layout} render={renderPane} />
+          <div className="float-dv" ref={dockRef}>
+            <PaneCtx.Provider value={renderPane}>
+              <DockviewReact
+                components={DOCK_COMPONENTS}
+                onReady={onReady}
+                theme={dockTheme}
+                disableFloatingGroups
+                disableDnd
+                hideBorders
+              />
+            </PaneCtx.Provider>
+          </div>
         </div>
 
         {/* 落点预览：拖着别的浮窗经过这扇窗时亮起来，松手就按这个位置合并 */}
         <div
-          className="float-dock"
+          className={`float-dock${dockSnap ? ' is-snap' : ''}`}
           style={{
             left: pct(dockRect?.x, dockRect?.bw),
             top: pct(dockRect?.y, dockRect?.bh),

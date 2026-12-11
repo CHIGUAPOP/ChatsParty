@@ -831,6 +831,8 @@ interface Bridge {
     /** 这扇浮窗现在是什么布局（合并过的话有好几格） */
     layout: () => Promise<FloatLayoutInfo | null>
     onLayout: (cb: (l: FloatLayoutInfo) => void) => () => void
+    /** 拖完接缝：把新的比例告诉主进程落盘（只改比例，结构不动） */
+    setLayout: (layout: FloatLayoutNode) => Promise<{ ok: boolean }>
     /** 按住抓手开始拖动 / 松手。主进程按光标位置挪窗口 */
     /** at 只有端到端测试会传（真实光标的位置没法伪造），主进程只在 CP_E2E 下认它 */
     dragStart: (panel: FloatPanel, at?: { x: number; y: number }) => Promise<{ ok: boolean }>

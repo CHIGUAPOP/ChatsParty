@@ -1,5 +1,5 @@
 import React from 'react'
-import { api, AppConfig, FloatState, MusicQueueItem, MusicState } from './api'
+import { api, AppConfig, FloatLayoutInfo, FloatState, MusicQueueItem, MusicState } from './api'
 import { gainOf } from './volume'
 
 /**
@@ -307,9 +307,48 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
   const thisFloat = new URLSearchParams(window.location.search).get('float')
   const isFloatWindow =
     thisFloat === 'danmaku' || thisFloat === 'viewers' || thisFloat === 'gifts' || thisFloat === 'music'
-  const isMusicFloat = thisFloat === 'music'
-  // 音乐浮窗自己就是出声的那一个；主窗口要看音乐浮窗开没开（float:state 全窗广播）
-  const [musicFloatOpen, setMusicFloatOpen] = React.useState(isMusicFloat)
+  /**
+   * 这扇窗里**有没有音乐这一格**。
+   *
+   * 以前只看 URL（?float=music）—— 可那个 URL 只说明「宿主是哪一格」。合并之后一扇窗里有
+   * 好几格，音乐常常不是宿主：比如「当前观众 + 礼物 + 音乐控制台 + 弹幕」这扇窗，URL 是
+   * ?float=viewers。那时候主窗口看到音乐面板开着就不出声，这扇窗又因为不是 ?float=music
+   * 也不出声 —— 两边都不响，播放键只是把指令转发给「拥有者」，而拥有者根本不存在，
+   * 点了完全没反应（用户实测）。所以改成按布局树里有没有这一格来判。
+   *
+   * 问出来之前先当「没有」，而且播放那条 effect 会等它（ownerKnown）—— 否则这扇窗会先按
+   * 「不是我的」把歌停掉，等问出来再当成「条目没换 + 刚才没在放」，于是只装载不出声。
+   */
+  const [hasMusicPane, setHasMusicPane] = React.useState(thisFloat === 'music')
+  const [ownerKnown, setOwnerKnown] = React.useState(!isFloatWindow || thisFloat === 'music')
+  React.useEffect(() => {
+    if (!isFloatWindow) return
+    let alive = true
+    const settle = (has: boolean) => {
+      if (!alive) return
+      setHasMusicPane(has)
+      setOwnerKnown(true)
+    }
+    const take = (l: FloatLayoutInfo | null | undefined) =>
+      settle(Boolean(l && Array.isArray(l.panels) && l.panels.includes('music')))
+    let off: (() => void) | undefined
+    try {
+      const p = api.float?.layout?.()
+      // 问不出来也必须落地：卡在「还不知道」上，这扇窗就永远不出声了
+      if (p) p.then(take).catch(() => settle(thisFloat === 'music'))
+      else settle(thisFloat === 'music')
+      off = api.float?.onLayout?.(take)
+    } catch {
+      /* 主进程批次旧时没有这批接口 —— 退化成「URL 是 music 才算」 */
+      settle(thisFloat === 'music')
+    }
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [isFloatWindow])
+  // 主窗口：只要有任何一扇浮窗带着音乐这一格，就由那扇窗出声（float:state 全窗广播）
+  const [musicFloatOpen, setMusicFloatOpen] = React.useState(false)
   React.useEffect(() => {
     if (isFloatWindow) return
     let alive = true
@@ -328,7 +367,7 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
       off?.()
     }
   }, [isFloatWindow])
-  const ownsPlayback = isMusicFloat || (!isFloatWindow && !musicFloatOpen)
+  const ownsPlayback = isFloatWindow ? hasMusicPane : !musicFloatOpen
   const ownsPlaybackRef = React.useRef(ownsPlayback)
   ownsPlaybackRef.current = ownsPlayback
 
@@ -639,7 +678,8 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
   // 当前曲目变了就播它；队列空了就停。视频和歌走两条路，但共用同一条队列。
   // ownsPlayback 也是依赖：播放权翻回来时（音乐浮窗关掉），这个窗口要把当前这条接上
   React.useEffect(() => {
-    if (!ready) return
+    // 播放权还没问出来之前别动播放器：先按「不是我的」把歌停掉，之后就只会装载不出声
+    if (!ready || !ownerKnown) return
     const cur = state.current
     if (!cur) {
       if (audioEl) {
@@ -746,7 +786,7 @@ export function MusicPlayerProvider({ config, notify, children }: Props) {
     // 依赖的是条目编号（qid），不是 id —— 同一首被点两次时 id 不变，
     // 依赖 id 的话这个 effect 不会重跑，第二条就永远起不来
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, stampOf(state.current), ownsPlayback, loadVideo, playCurrent])
+  }, [ready, ownerKnown, stampOf(state.current), ownsPlayback, loadVideo, playCurrent])
 
   /* 音量随时可调，不用等重启（跟本地 state 走，不等配置回流） */
   React.useEffect(() => {

@@ -3663,16 +3663,24 @@ body {
   font-weight: 500;
 }
 
-/* 每一格：一个面板在窗口里占的那一块。抓手和设置弹层都钉在它里面。
+/* 每一格：一个面板在窗口里占的那一块（内容画在自己那个 .dv-view 里，
+   位置和大小由 dock-layout 吸到整设备像素后写进来）。抓手和设置弹层都钉在它里面。
    这里**不能**加 overflow: hidden —— 合并之后一格可能只有半扇窗那么宽，
    设置弹层（240px）得能溢出去；内容自己的裁切交给 .float-body。 */
 .float-pane {
-  position: relative;
-  flex: 1 1 0;
+  /* 绝对定位：位置和大小由 dock-layout 按「整设备像素」算好写进来。
+     包含块就是它所在的那个 .dv-view（它是 absolute），所以偏移量是相对格子的。 */
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* 接缝露出来的是 dockview 那层底色，这一格自己得有底 —— 不然缝和格一个颜色 */
+  background: var(--md-sys-color-surface);
 }
 
 /* 抓手：每一格顶上一条，按住它才能拖。
@@ -3703,13 +3711,30 @@ body {
   transition:
     background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
     width var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short),
-    margin-left var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short);
+    height var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short),
+    margin-left var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short),
+    top var(--md-sys-motion-duration-spatial-short) var(--md-sys-motion-easing-spatial-short);
 }
 .float-pane__grip:hover::before,
 .float-shell.is-dragging .float-pane__grip::before {
   width: 48px;
   margin-left: -24px;
   background: var(--md-sys-color-primary);
+}
+/* 合并窗里**非宿主**的那几格：平时只露一颗圆点（一堆横杠分不清哪根拖得动整扇窗），
+   鼠标移上去才展开成横杠。宿主那一格（拖它 = 整扇窗一起走）保持长条。 */
+.float-pane__grip.is-dot::before {
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+}
+.float-pane__grip.is-dot:hover::before,
+.float-shell.is-dragging .float-pane__grip.is-dot::before {
+  top: 5px;
+  width: 48px;
+  height: 4px;
+  margin-left: -24px;
 }
 
 /* 拖着的时候整扇窗都是「抓着」的手型，且不许选中文字（松手在按钮上也不算点击） */
@@ -3721,38 +3746,75 @@ body {
   cursor: grabbing !important;
 }
 
-/* 分叉：v = 上下两半（高度相加、宽度不变），h = 左右两半（宽度相加、高度不变）。
-   比例 r 由渲染层写在 .float-split__cell 的 flex 上，中间留一条缝 —— 缝和每一格都被
-   吸附到整**设备**像素（见 FloatShell 的 snapToDevice）：字号 120% 时 4px 是 4.8 个
-   设备像素，缝的两条边会跟着窗口高度来回取整，底下那条 UI 就跟着闪。 */
-.float-split {
-  flex: 1 1 0;
-  min-width: 0;
+/* ===================== 窗内停靠（dockview） =====================
+   dockview 只管「一扇窗里怎么分」；分组、窗口、跨窗合并、位置大小都还在主进程。
+   下面这些覆盖是为了让它跟我们自己的界面长成一家：不要标签栏、不要描边、
+   接缝看得见也拖得动、设置弹层能溢到格外去。 */
+.float-dv {
+  position: relative;
+  flex: 1;
   min-height: 0;
-  display: flex;
 }
-.float-split--v {
-  flex-direction: column;
-}
-.float-split--h {
-  flex-direction: row;
-}
-.float-split__cell {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  /* 兜底：按比例分。渲染层会在内联里写 round() 版（每一格落在整设备像素上），
-     浏览器不支持 round() 时那条内联声明整条作废，这条生效 */
-  flex: 1 1 0;
-}
-.float-split__gap {
-  /* 宽度由渲染层按整设备像素写进内联（字号不是整数时 4px 落在半个设备像素上）；
-     这条只是兜底 */
-  flex: 0 0 4px;
+/* 接缝露出来的就是这层底色（跟以前那条 .float-split__gap 同一个颜色） */
+.float-dv .dv-shell {
   background: color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
 }
+/* dockview 默认会把溢出的东西裁掉 —— 设置弹层（240px）得能溢到格外去，
+   我们自己的内容也要能比格子宽出那么一点点（要贴到整设备像素的边上） */
+.float-dv .dv-split-view-container,
+.float-dv .dv-content-container {
+  overflow: visible;
+  background: transparent;
+}
+/* dockview 自己给 .dv-view 的那条规则更specific（三个类），得压过它 */
+.float-dv .dv-split-view-container .dv-view-container .dv-view {
+  overflow: visible;
+  background: transparent;
+}
+/* .dv-groupview 的 overflow: hidden 是 dockview 写在行内样式里的，只能 !important */
+.float-dv .dv-groupview {
+  overflow: visible !important;
+  background: transparent;
+}
+/* contain: layout paint 同样会裁掉溢出的弹层；我们只要它的定位 */
+.float-dv .dv-render-overlay {
+  contain: none;
+  overflow: visible;
+  background: transparent;
+}
+/* dockview 默认在后一格的边上画一条 1px 分隔线 —— 我们不要描边 */
+.float-dv .dv-split-view-container.dv-separator-border .dv-view:not(:first-child)::before {
+  display: none;
+}
+/* 接缝：平时不显眼，按住 / 悬停才亮主色。命中区比 4px 宽一圈，不然太难瞄 */
+.float-dv .dv-sash {
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent);
+  --dv-active-sash-transition-delay: 0s;
+  --dv-active-sash-transition-duration: 120ms;
+}
+.float-dv .dv-sash::before {
+  content: '';
+  position: absolute;
+  background: transparent;
+}
+.float-dv .dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash::before {
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  right: -3px;
+}
+.float-dv .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash::before {
+  left: 0;
+  right: 0;
+  top: -3px;
+  bottom: -3px;
+}
 
+/* 预览刚从暗掉回来：直接落到位，别从上一次那个矩形滑过来（那地方早就没预览了） */
+.float-dock.is-snap {
+  transition: none;
+}
 /* 落点预览：拖着别的浮窗经过这扇窗时亮起来，松手就按这个位置合并。
    几何是百分比（窗口自身有 zoom，DIP 不能当 CSS 像素用），
    换落点时靠 left/top/width/height 的过渡滑过去 —— 这就是「预见性」。 */

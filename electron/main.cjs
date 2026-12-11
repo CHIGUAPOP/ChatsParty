@@ -816,7 +816,13 @@ function createWindow() {
   // 浮窗是个常驻小窗，它开着的时候「所有窗口都关了」这个信号永远等不到 ——
   // 结果就是主界面关了、进程还在后台跑，任务栏里又看不见。所以主窗口没了就整个退出。
   win.on('closed', () => {
-    if (floats) floats.closeAll()
+    // 主窗口没了就是要退出：先告诉浮窗「别把开关拨回关」，
+    // 不然退出时浮窗被系统关掉会把「哪几扇开着」「怎么合并的」一起抹掉，
+    // 下次启动浮窗就全收回软件里了（用户实测）
+    if (floats) {
+      floats.shutdown()
+      floats.closeAll()
+    }
     if (process.platform !== 'darwin') app.quit()
   })
 
@@ -3816,6 +3822,9 @@ function registerIpc() {
   /** 浮窗渲染层问「我这扇窗现在是什么布局」（合并过的话有好几格） */
   ipcMain.handle('float:layout', (e) => ensureFloats().layoutOf(e.sender))
 
+  /** 渲染层拖完接缝：把新比例报回来落盘（只改比例，结构不动） */
+  ipcMain.handle('float:setLayout', (e, layout) => ({ ok: ensureFloats().setLayout(e.sender, layout) }))
+
   /** 按住抓手开始拖动：主进程按光标位置挪窗口，顺便找落点 */
   ipcMain.handle('float:drag:start', async (e, panel, at) => {
     try {
@@ -4516,6 +4525,12 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  // 退出这一刻浮窗也会被系统关掉 —— 先把位置记下来，开关和分组留着（下次启动原样摆回来）
+  try {
+    floats?.shutdown()
+  } catch {
+    /* noop */
+  }
   stopLive()
   // 头像缓存落盘（防抖可能还没到点，退出时补一次）
   if (faces) faces.save()
