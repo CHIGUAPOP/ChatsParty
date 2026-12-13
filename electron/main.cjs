@@ -784,22 +784,6 @@ function createWindow() {
     store.patch({ window: { width: w, height: h } })
   })
 
-  /**
-   * 渲染层里带 [cp] 前缀的诊断消息写进日志文件。
-   *
-   * 「点不动」这类毛病在界面上长得都一样，只有日志能分开：
-   * 压根没收到点击（上面盖着窗口）还是收到了但控件是哑的（选项没到）。
-   */
-  win.webContents.on('console-message', (_e, _level, message) => {
-    const m = String(message || '')
-    if (!m.startsWith('[cp]')) return
-    try {
-      log?.info('[renderer] ' + m.slice(4))
-    } catch {
-      /* 日志失败不影响功能 */
-    }
-  })
-
   // 点× = 收进右下角托盘，后台继续跑。弹幕姬是要一直挂着收弹幕、念弹幕、放点歌的，
   // 主播点×多半只是想把窗口收起来，不是想停掉。
   //
