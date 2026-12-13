@@ -614,6 +614,9 @@ function checkProviderListFallback() {
   const uiSrc = read('src', 'components', 'ui.tsx')
   const voicesSrc = read('src', 'pages', 'VoicesPage.tsx')
   const overlaySrc = read('src', 'pages', 'OverlayPage.tsx')
+  const floatCjs = read('electron', 'float.cjs')
+  const mainSrc = read('electron', 'main.cjs')
+  const floatShellSrc = read('src', 'float', 'FloatShell.tsx')
 
   /** 取某个对象的字面量正文 */
   const block = (src, start) => {
@@ -638,6 +641,19 @@ function checkProviderListFallback() {
   )
   ok('兜底的时候要把原因摆出来', /listError/.test(voiceSrc) && /没读到提供方名单/.test(voiceSrc))
   ok('教程换提供方也用兜底（名单读不到时教程照样能走完）', /providersOrFallback/.test(onbSrc))
+
+  // ---- 浮窗不能抢主界面的点击 ----
+  // 浮窗是压在主界面上面的暗色板子。以前它整块接着鼠标，
+  // 用户去点底下的控件，点到的是浮窗 —— 主界面收不到，表现就是「点哪儿都没反应」。
+  ok(
+    '浮窗默认鼠标穿透（别抢主界面的点击）',
+    /setIgnoreMouseEvents\(true, \{ forward: true \}\)/.test(floatCjs),
+  )
+  ok(
+    '指针停在浮窗里能点的东西上时，才临时关掉穿透',
+    /float:interact/.test(mainSrc) && /setInteractive/.test(floatCjs),
+  )
+  ok('渲染层会告诉主进程指针停在哪', /interact/.test(floatShellSrc))
 
   // ---- 说明文字不许再被悄悄删掉 ----
   // M3E 改版那阵把各页的说明清了一轮（提交信息里就写着「清掉说明文字」），

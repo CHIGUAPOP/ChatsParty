@@ -282,6 +282,39 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
     }
   }, [dockApi])
 
+  /**
+   * 浮窗平时该是块透明的罩子，别抢主界面的点击。
+   *
+   * 主进程把这一扇设成鼠标穿透，鼠标移动照样送到这儿（forward: true）。
+   * 指针停在真能点的东西上时（按钮、输入框、抓手……），才让主进程把穿透关掉；
+   * 离开就还回去。判定用浏览器自己那套：看祖先链上有没有 pointer-events 不是 none 的。
+   */
+  React.useEffect(() => {
+    let on = false
+    const send = (v: boolean) => {
+      if (v === on) return
+      on = v
+      api.float?.interact?.(v).catch(() => {})
+    }
+    const move = (e: PointerEvent) => {
+      let n = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null
+      let hit = false
+      while (n && n !== document.body && n !== document.documentElement) {
+        if (getComputedStyle(n).pointerEvents !== 'none') {
+          hit = true
+          break
+        }
+        n = n.parentElement
+      }
+      send(hit)
+    }
+    window.addEventListener('pointermove', move, true)
+    return () => {
+      window.removeEventListener('pointermove', move, true)
+      send(false)
+    }
+  }, [])
+
   const primary = firstPanel(layout)
   const merged = leavesOf(layout).length > 1
   const me = fs?.panels?.[primary]

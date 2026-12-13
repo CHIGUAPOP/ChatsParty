@@ -255,6 +255,24 @@ class FloatWindows {
     this.lastDockKey = ''
   }
 
+  /**
+   * 开 / 关某一扇浮窗的鼠标穿透。
+   *
+   * 渲染层发现指针停在浮窗里「真能点的东西」上时就喊一声开，
+   * 离开就关 —— 平时它该是个透明的罩子，别抢主界面的点击。
+   */
+  setInteractive(sender, on) {
+    // 来的可能是 WebContents（IPC 的 sender），也可能是窗口本身
+    const g = this.groups.find((x) => x.win === sender || x.win.webContents === sender)
+    if (!g) return false
+    try {
+      g.win.setIgnoreMouseEvents(!on, { forward: true })
+    } catch {
+      return false
+    }
+    return true
+  }
+
   say(msg, extra) {
     try {
       this.o.log?.(`[float] ${msg}`, extra)
@@ -432,6 +450,21 @@ class FloatWindows {
     }
 
     const w = new BrowserWindow({ ...opts, show: false })
+    /**
+     * 浮窗浮在主界面上，可它**不该把主界面的点击吃掉**。
+     *
+     * 这一扇是不透明的暗色板子，压在主界面上时看着就是「挡了一块」；
+     * 用户去点底下的控件，点到的是这扇窗 —— 主界面那边根本收不到点击，
+     * 表现就是「点哪儿都没反应」。
+     *
+     * 所以默认让鼠标穿透（forward: true：鼠标移动照样送到渲染层，
+     * 渲染层发现指针停在真能点的东西上时，再喊主进程把穿透关掉）。
+     */
+    try {
+      w.setIgnoreMouseEvents(true, { forward: true })
+    } catch {
+      /* 穿透不支持就算了，不影响显示 */
+    }
     // parked：这一扇里各格**合并前**的透明度 / 字号（拆出去 / 收起时还回去）
     const g = { id: `g${this.seq++}`, layout, panels, win: w, parked: {} }
     this.groups.push(g)

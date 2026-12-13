@@ -822,6 +822,8 @@ interface Bridge {
     state: () => Promise<FloatState>
     open: (panel: FloatPanel) => Promise<{ ok: boolean; message?: string }>
     close: (panel: FloatPanel) => Promise<{ ok: boolean }>
+    /** 指针停在浮窗里能点的东西上时告诉主进程：这一小会儿别穿透 */
+    interact: (on: boolean) => Promise<{ ok: boolean }>
     /** 浮窗里的设置弹层用：改不透明度 / 字体大小，当场生效 */
     set: (
       panel: FloatPanel,

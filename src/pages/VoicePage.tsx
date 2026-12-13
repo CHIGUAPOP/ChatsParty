@@ -98,6 +98,42 @@ export default function VoicePage({ config, patch, notify }: Props) {
     return off
   }, [refreshCache, loadProviders])
 
+  /**
+   * 「提供方」下拉体检。
+   *
+   * 点不动有两种，界面上长得一模一样：
+   *   1. 控件是哑的 —— 选项没到，菜单压根开不了；
+   *   2. 点击根本没进软件 —— 上面盖着别的窗口（浮窗 / OBS / 别的软件）。
+   * 只有日志能分开，所以这里把状态和点击都记下来（带 [cp] 前缀的会进日志文件）。
+   */
+  React.useEffect(() => {
+    const field = document.querySelector('[data-tour="provider"]') as HTMLElement | null
+    if (!field) return
+    const snap = () => {
+      const el = field.querySelector('m3e-select') as any
+      if (!el) return { 没有控件: true }
+      return {
+        选项: el.options ? el.options.length : -1,
+        值: String(el.value ?? ''),
+        展开: el.getAttribute('aria-expanded'),
+      }
+    }
+    console.log('[cp] 提供方下拉 挂上：' + JSON.stringify(snap()))
+    const onClick = () => {
+      console.log('[cp] 提供方下拉 收到点击')
+      window.setTimeout(() => {
+        const menu = document.querySelector('m3e-option-panel')
+        const st = { ...snap(), 菜单: Boolean(menu) }
+        console.log('[cp] 提供方下拉 点完：' + JSON.stringify(st))
+        if (!menu) {
+          notify('下拉框没打开：多半是上面盖着别的窗口（浮窗 / OBS / 别的软件）。把这个窗口挪到最前面再点一次', true)
+        }
+      }, 400)
+    }
+    field.addEventListener('click', onClick, true)
+    return () => field.removeEventListener('click', onClick, true)
+  }, [notify])
+
   const preset = providers[t.provider] || null
 
   /** 跟着提供方换的分步说明（主进程给的；老批次没有就空着） */

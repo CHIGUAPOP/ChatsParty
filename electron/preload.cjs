@@ -134,6 +134,8 @@ const api = {
     onLayout: (cb) => on('float:layout', cb),
     /** 拖完接缝：把新的比例告诉主进程落盘（只改比例，结构不动） */
     setLayout: (layout) => ipcRenderer.invoke('float:setLayout', layout),
+    /** 指针停在浮窗里能点的东西上时告诉主进程：这一小会儿别穿透 */
+    interact: (on) => ipcRenderer.invoke('float:interact', on),
     /** 按住抓手开始拖动 / 松手。主进程按光标位置挪窗口 */
     dragStart: (panel, at) => ipcRenderer.invoke('float:drag:start', panel, at),
     dragEnd: () => ipcRenderer.invoke('float:drag:end'),
