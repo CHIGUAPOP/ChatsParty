@@ -275,7 +275,14 @@ async function main() {
 
   console.log('[4] 先把宿主的透明度 / 字号调掉，合并后要继承')
   await js(A, 'window.chatsparty.float.set("danmaku", { opacity: 0.5, scale: 120 })')
+  // 被并进来的那一格自己先有一套不一样的旋钮 —— 合并后要跟宿主，拆出去要还回来
+  await js(B, 'window.chatsparty.float.set("viewers", { opacity: 0.8, scale: 150 })')
   await wait(900) // 落盘攒 400ms
+  ok(
+    '观众浮窗自己先调成了另一套',
+    Math.abs(B.getOpacity() - Math.pow(0.8, 0.55)) < 0.02 && Math.abs(B.webContents.getZoomFactor() - 1.5) < 0.01,
+    { o: B.getOpacity(), z: B.webContents.getZoomFactor() },
+  )
   ok('宿主的透明度落到窗口上了', Math.abs(A.getOpacity() - Math.pow(0.5, 0.55)) < 0.02, A.getOpacity())
   ok('宿主的字号落到窗口上了', Math.abs(A.webContents.getZoomFactor() - 1.2) < 0.01, A.webContents.getZoomFactor())
 
@@ -337,6 +344,13 @@ async function main() {
   ok('整扇窗的透明度还是宿主的', Math.abs(M.getOpacity() - Math.pow(0.5, 0.55)) < 0.02, M.getOpacity())
   const groups = hook.store.get().float.groups
   ok('合并窗记进了 float.groups', Array.isArray(groups) && groups.length === 1, groups)
+  ok(
+    '合并前各格自己的透明度 / 字号记进了 float.groups[].before（拆出去要还原）',
+    Boolean(groups[0]?.before?.viewers) &&
+      Math.abs(Number(groups[0].before.viewers.opacity) - 0.8) < 0.001 &&
+      groups[0].before.viewers.scale === 150,
+    groups[0]?.before,
+  )
 
   console.log('[8] 合并窗拉大拉小：格子边界不许抖（量的是设备像素 —— 字号 120% 时 1px = 1.2px）')
   const mrows = []
@@ -426,6 +440,16 @@ async function main() {
   ok('观众那一格独立成窗', Boolean(V) && Boolean(D) && V !== D)
   ok('宿主窗里只剩一格', Boolean(D) && JSON.stringify(await panelsOf(D)) === JSON.stringify(['danmaku']))
   ok('宿主窗的渲染层也回到一格', Boolean(D) && (await dom(D)).panes === 1)
+  const cfg2 = hook.store.get().float.panels
+  ok('拆出来的那一格回到合并前的透明度', Math.abs(Number(cfg2.viewers.opacity) - 0.8) < 0.001, cfg2.viewers)
+  ok('拆出来的那一格回到合并前的字号', cfg2.viewers.scale === 150, cfg2.viewers)
+  ok(
+    '拆出来的那扇窗真按还原后的值显示',
+    Boolean(V) && Math.abs(V.getOpacity() - Math.pow(0.8, 0.55)) < 0.02 && Math.abs(V.webContents.getZoomFactor() - 1.5) < 0.01,
+    { o: V && V.getOpacity(), z: V && V.webContents.getZoomFactor() },
+  )
+  ok('宿主那一格没被这次还原改动', Math.abs(Number(cfg2.danmaku.opacity) - 0.5) < 0.001 && cfg2.danmaku.scale === 120, cfg2.danmaku)
+  ok('拆完只剩单格窗，float.groups 里不再留着它的还原值', (hook.store.get().float.groups || []).length === 0, hook.store.get().float.groups)
 
   console.log('[11] 拖到侧边 → 左右合并，高度不变、宽度不拉长')
   await place(D, { x: area.x + 200, y: area.y + 100, width: 700, height: 600 })

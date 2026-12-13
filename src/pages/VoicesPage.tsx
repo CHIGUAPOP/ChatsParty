@@ -671,6 +671,7 @@ export default function VoicesPage({ config, patch, notify }: Props) {
         }
       >
         <TextField
+          tour="voice-search"
           label="关键词"
           value={keyword}
           onChange={setKeyword}

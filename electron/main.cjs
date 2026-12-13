@@ -3115,18 +3115,25 @@ function registerIpc() {
     }
   })
 
-  ipcMain.handle('tts:test', async () => {
+  /**
+   * 试听：用当前配置念一句。
+   *
+   * payload 可以带 { text, voice }：
+   *   text  —— 「试一句」里写的话，留空就念默认那句；
+   *   voice —— 「试听这个音色」指定的音色，只换音色，别的照当前配置。
+   * 不传就是原来的「测试语音」。
+   */
+  ipcMain.handle('tts:test', async (_e, payload) => {
     const t = store.get().tts || {}
+    const opt = typeof payload === 'string' ? { text: payload } : payload && typeof payload === 'object' ? payload : {}
+    const text = String(opt.text || '').trim().slice(0, 200) || '语音播报测试成功，你现在可以听到我的声音了。'
+    const cfg = ttsCfg(t)
+    if (opt.voice) cfg.voice = String(opt.voice)
     const started = Date.now()
     // 这里是「验嗓子」，不是播报：换成别的嗓子就听不出配置到底对不对了
-    const audio = await synthesizeWithCache(
-      ttsCfg(t),
-      '语音播报测试成功，你现在可以听到我的声音了。',
-      t.stylePrompt,
-      { allowFallback: false },
-    )
+    const audio = await synthesizeWithCache(cfg, text, t.stylePrompt, { allowFallback: false })
     // 直接播放，省得测完还不知道效果
-    send('tts:play', { ...audio, text: '语音播报测试成功', meta: { type: 'test' }, volume: t.volume })
+    send('tts:play', { ...audio, text: text.slice(0, 20), meta: { type: 'test' }, volume: t.volume })
     return { ...audio, latency: Date.now() - started }
   })
 

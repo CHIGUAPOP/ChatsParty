@@ -1512,6 +1512,66 @@ body {
   background: color-mix(in srgb, var(--md-sys-color-error) 14%, var(--md-sys-color-surface-container));
 }
 
+/* ---- 朗读页：跟着提供方换的「怎么用」 + 试听 ----
+   原来每个提供方只有一句 note，换一家就得自己去猜要不要 Key、去哪申请。
+   现在是一段带编号的步骤，跟着上面选中的提供方一起换。 */
+.tts-guide {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+}
+
+.tts-guide__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tts-guide__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.tts-guide__steps {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* 音色一行：字段横向伸缩 + 右边的「试听这个音色」—— 换音色时逐个听。
+   注意 .cp-field 上的 flex: 1 1 160px 是给横向排布写的；放进纵向容器里
+   flex-basis 会变成「高度 160px」，字段下面会挂一截看不见的高度（实测过）。 */
+.tts-voice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.tts-voice .cp-field {
+  flex: 1 1 0;
+}
+
+/* 字段盒顶就是描边顶边（标签浮在描边上），按钮 32dp 对着 56dp 的描边居中 */
+.tts-voice .btn {
+  flex: none;
+  margin-top: 12px;
+}
+
+/* 「试一句」右边的按钮 + 一句说明 */
+.tts-try {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 /* 连通性自检结果 */
 .netcheck {
   display: flex;
@@ -4368,312 +4428,186 @@ body {
   white-space: nowrap;
 }
 
-/* ------------------------------ 新手引导浮层 ------------------------------ */
+/* ------------------------------ 气泡教程 ------------------------------ */
 /*
- * 首次启动时的浮层。固定在窗口中央、压在所有内容之上；
- * 用 surface-container-high 而不是纯黑，是为了和主界面属于同一套材质。
+ * 贴着真实控件走：目标处挖一个洞（box-shadow 把其余部分压暗），气泡贴在旁边。
+ * 整层 pointer-events: none —— 教程只负责指路，不挡用户去点；气泡自己能点。
+ * 挂在 body 上（portal），所以能指到侧边栏那种内容区之外的控件。
  */
-.onb-scrim {
+.tour {
   position: fixed;
   inset: 0;
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: color-mix(in srgb, var(--md-sys-color-scrim) 58%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  animation: onb-fade var(--md-sys-motion-duration-medium) var(--md-sys-motion-easing-short);
+  z-index: 9000;
+  pointer-events: none;
 }
 
-@keyframes onb-fade {
-  from {
-    opacity: 0;
+/* 挖洞：洞本身透明，外面那一大圈 box-shadow 就是压暗 */
+.tour__hole {
+  position: fixed;
+  border-radius: var(--md-sys-shape-corner-small);
+  box-shadow: 0 0 0 9999px color-mix(in srgb, var(--md-sys-color-scrim) 62%, transparent);
+  pointer-events: none;
+  transition:
+    left var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    top var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    width var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    height var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+}
+
+/* 高亮框：告诉你「点这里」 */
+.tour__ring {
+  position: fixed;
+  border-radius: var(--md-sys-shape-corner-small);
+  box-shadow:
+    0 0 0 2px var(--md-sys-color-primary),
+    0 0 0 6px color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
+  pointer-events: none;
+  animation: tour-pulse 1.6s var(--md-sys-motion-easing-short) infinite;
+  transition:
+    left var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    top var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    width var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
+    height var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
+}
+
+@keyframes tour-pulse {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--md-sys-color-primary),
+      0 0 0 11px color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
   }
 }
 
-.onb {
-  width: min(660px, 100%);
-  max-height: min(86vh, 760px);
-  display: flex;
-  flex-direction: column;
+/* 没有目标（开场 / 收尾）或目标没找到时：整屏压暗 */
+.tour__scrim {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 62%, transparent);
+  pointer-events: none;
+}
+
+.tour__bubble {
+  position: fixed;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 14px 16px 12px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-sys-shape-corner-extra-large);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 45%);
-  overflow: hidden;
-  animation: onb-rise var(--md-sys-motion-duration-spatial-medium) var(--md-sys-motion-easing-spatial-medium);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+  pointer-events: auto;
+  opacity: 0;
+  /*
+   * 只过渡不透明度，位置不能过渡。
+   * 每一步切换时气泡要先挪到 -9999 再挪到新位置，给 left/top 挂过渡的话它会
+   * 在屏幕上横着飞出去（实测量到过 left=-4764）。
+   */
+  transition: opacity var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
 }
 
-@keyframes onb-rise {
-  from {
-    opacity: 0;
-    transform: translateY(calc(12px + var(--md-sys-motion-enter)));
-  }
-}
-
-.onb__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 18px 20px 12px;
-}
-
-.onb__brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: 0.1px;
-}
-
-.onb__brand img {
-  border-radius: var(--md-sys-shape-corner-small);
-}
-
-.onb__close {
-  margin-left: auto;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: transparent;
-  color: var(--md-sys-color-on-surface-variant);
-  cursor: pointer;
-  transition: background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
-}
-
-.onb__close:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
-}
-
-.onb__steps {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 20px 14px;
-}
-
-.onb__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-outline-variant);
-  transition: all var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
-}
-
-.onb__dot.is-done {
-  background: var(--md-sys-color-primary);
-  opacity: 0.55;
-}
-
-.onb__dot.is-active {
-  width: 22px;
-  background: var(--md-sys-color-primary);
+/* 量好位置再显示：不然第一帧会闪在左上角 */
+.tour__bubble.is-ready {
   opacity: 1;
 }
 
-.onb__step-label {
-  margin-left: 8px;
-  font-size: 12px;
-  color: var(--md-sys-color-on-surface-variant);
+/* 开场 / 收尾：没有目标，居中给宽一点 */
+.tour__bubble.is-center {
+  width: 420px;
 }
 
-.onb__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding: 4px 24px 8px;
-}
-
-.onb__title {
-  margin: 6px 0 8px;
-  font-size: 22px;
-  line-height: 1.3;
-  font-weight: 600;
-}
-
-.onb__desc {
-  margin: 0 0 16px;
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.onb__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.onb__list li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.onb__list svg {
-  flex: 0 0 auto;
-  margin-top: 1px;
-  color: var(--md-sys-color-primary);
-}
-
-.onb__list b {
-  color: var(--md-sys-color-on-surface);
-  font-weight: 600;
-}
-
-.onb__ok {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  font-size: 14px;
-}
-
-.onb__qr {
-  display: flex;
-  gap: 18px;
-  align-items: flex-start;
-}
-
-.onb__qr-side {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.onb__qr-state {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.onb__choices {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.onb__choice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 14px 16px;
-  text-align: left;
+/* 箭头：一块转 45° 的方块，只留朝外那两条边 */
+.tour__arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--md-sys-color-surface-container-high);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface-container);
+  transform: rotate(45deg);
+}
+
+/* 气泡在目标右边 → 箭头在气泡左缘 */
+.tour__arrow[data-side='right'] {
+  left: -7px;
+  border-top: 0;
+  border-right: 0;
+}
+
+/* 气泡在目标左边 → 箭头在气泡右缘 */
+.tour__arrow[data-side='left'] {
+  right: -7px;
+  border-left: 0;
+  border-bottom: 0;
+}
+
+/* 气泡在目标下面 → 箭头在气泡上缘 */
+.tour__arrow[data-side='bottom'] {
+  top: -7px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+/* 气泡在目标上面 → 箭头在气泡下缘 */
+.tour__arrow[data-side='top'] {
+  bottom: -7px;
+  border-left: 0;
+  border-top: 0;
+}
+
+.tour__meta {
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tour__title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.tour__text {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tour__text b {
   color: var(--md-sys-color-on-surface);
-  cursor: pointer;
-  transition: border-color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short),
-    background var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
-}
-
-.onb__choice:hover:not(:disabled) {
-  border-color: var(--md-sys-color-primary);
-  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface-container));
-}
-
-.onb__choice:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.onb__choice--static {
-  cursor: default;
-}
-
-.onb__choice-head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.onb__choice-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
   font-weight: 600;
 }
 
-.onb__tag {
-  padding: 2px 8px;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.onb__choice-desc {
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.onb__key {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-}
-
-.onb__key-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.onb__hint {
-  margin: 16px 0 4px;
+.tour__wait {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
+  color: var(--md-sys-color-primary);
   font-size: 12px;
-  line-height: 1.6;
-  color: var(--md-sys-color-on-surface-variant);
+  line-height: 1.5;
 }
 
-.onb__foot {
+.tour__missing {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--md-sys-color-error);
+}
+
+.tour__foot {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 14px 20px 18px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface-container);
+  margin-top: 12px;
 }
 
-.onb__skip-all {
+.tour__link {
+  padding: 4px 2px;
   border: 0;
   background: none;
-  padding: 6px 4px;
   color: var(--md-sys-color-on-surface-variant);
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -4681,9 +4615,21 @@ body {
   transition: color var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-short);
 }
 
-.onb__skip-all:hover {
+.tour__link:hover {
   color: var(--md-sys-color-on-surface);
   text-decoration-color: currentColor;
+}
+
+@media (prefers-reduced-motion) {
+  .tour__ring {
+    animation: none;
+  }
+
+  .tour__bubble,
+  .tour__hole,
+  .tour__ring {
+    transition: none;
+  }
 }
 
 /* 顶栏的「有新版本」胶囊 */

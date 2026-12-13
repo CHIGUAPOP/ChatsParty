@@ -189,7 +189,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
           </M3eField>
         </div>
 
-        <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: 'wrap' }}>
+        <div className="row" data-tour="overlay-url" style={{ marginTop: 14, gap: 8, flexWrap: 'wrap' }}>
           <code className="overlay-url">{url}</code>
           <Button variant="tonal" small onClick={() => copy('all', url)}>
             {copied === 'all' ? '已复制' : '复制'}

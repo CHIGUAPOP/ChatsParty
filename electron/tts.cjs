@@ -55,6 +55,13 @@ const PROVIDERS = {
     ],
     formats: ['mp3'],
     note: '走微软 Edge「大声朗读」接口，无需 API Key、不限量。首次使用会拉取完整音色表（300+），中文音色在「音色」下拉里挑即可。',
+    /** 朗读页「怎么用」里跟着这个提供方换的分步说明 */
+    guide: [
+      '免密钥：选中就能用，Base URL 和 API Key 都不用填。',
+      '「音色」下拉里挑一个；点「刷新音色列表」会拉完整音色表（300+），中文的排在最前。',
+      '这个提供方不吃风格指令，语气靠「语速与语气」里的语速和音高调。',
+      '想先听效果：写一句「试一句」点「试听」，或点音色旁的「试听这个音色」。',
+    ],
   },
   system: {
     id: 'system',
@@ -67,6 +74,12 @@ const PROVIDERS = {
     voices: [],
     formats: ['wav'],
     note: '调用 Windows 系统已安装的语音，完全离线、不联网、零延迟。音色取决于系统里装了什么，点「刷新本机音色」查看。',
+    guide: [
+      '免密钥、完全离线：调用 Windows 自带的语音，不联网。',
+      '「音色」下拉里是本机装了的语音，装了几个就有几个；装完点「刷新音色列表」重新读一遍。',
+      '同样不吃风格指令，语气靠语速和音高调。',
+      '一点声音都没有：先确认 Windows 本身能出声，并且装的是中文语音。',
+    ],
   },
   mimo: {
     id: 'mimo',
@@ -90,6 +103,13 @@ const PROVIDERS = {
     ],
     formats: ['wav', 'mp3', 'pcm16'],
     note: '限时免费。合成文本必须放在 assistant 消息，风格指令放 user 消息。',
+    guide: [
+      '去 platform.xiaomimimo.com 注册并生成 API Key，整段粘贴到「API Key」（限时免费）。',
+      'Base URL 已经填好，不用改。',
+      '模型选 mimo-v2.5-tts；带 voicedesign / voiceclone 的那两个是「设计音色 / 复刻音色」用的。',
+      '语气在「语速与语气」里写风格指令，会作为 user 消息一起发给模型。',
+      '报错：401 / 403 是 Key 不对或没权限；402 / 429 是额度用完或被限流。',
+    ],
   },
   openai: {
     id: 'openai',
@@ -105,6 +125,13 @@ const PROVIDERS = {
     })),
     formats: ['mp3', 'wav', 'opus', 'flac'],
     note: '标准 /v1/audio/speech 接口。',
+    guide: [
+      '去 platform.openai.com/api-keys 生成 API Key，整段粘贴到「API Key」。',
+      'Base URL 已经填好，不用改。',
+      '模型选 gpt-4o-mini-tts 最便宜；tts-1 / tts-1-hd 更贵。音色是 alloy、sage、shimmer 这类预置音色。',
+      '国内直连通常不通：去「音色」页把「外网请求怎么走」切成「全部走系统代理」，并确认代理软件开着。',
+      '报错：401 是 Key 不对；402 / 429 是额度用完或被限流。',
+    ],
   },
   fish: {
     id: 'fish',
@@ -121,6 +148,12 @@ const PROVIDERS = {
     voices: [], // 没有固定列表，走 GET /model 实时搜
     formats: ['mp3', 'wav'],
     note: 'fish.audio 官方 API。音色库里的音色可直接引用，不用先克隆到自己账号；不绑音色也能用默认音色出声。',
+    guide: [
+      'Key 必须在 fish.audio 生成 —— fishaudio.org 是另一家同名平台，密钥不通用（会一直 401）。',
+      '模型保持 s2.1-pro-free：新账号只有平台额度，只有这个免费模型能出声；付费模型要另充 API 额度。',
+      '音色不在这里挑：去「音色」页搜一个并「注册」，再回来在「音色」下拉里选；不绑也能用默认音色出声。',
+      '报错：401 拿错平台的 Key；402 API 额度用完（改回免费模型）；403 这把 Key 没有 TTS 权限；404 音色 id 不存在。',
+    ],
   },
   custom: {
     id: 'custom',
@@ -131,6 +164,12 @@ const PROVIDERS = {
     voices: [],
     formats: ['wav', 'mp3'],
     note: '自行填写 Base URL、模型与音色，协议可选 chat/completions 或 audio/speech。',
+    guide: [
+      '自己填 Base URL（OpenAI 兼容服务），再选协议：chat/completions（MiMo 这类）或 audio/speech（OpenAI 这类）。',
+      '模型名和音色名按那家服务的文档填，直接写在下面两个输入框里。',
+      'Key 有的服务要、有的不要：不要就留空。',
+      '报 404 多半是路径或模型名不对；401 是 Key 不被接受。',
+    ],
   },
 }
 

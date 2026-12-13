@@ -41,7 +41,7 @@ const api = {
   tts: {
     providers: () => ipcRenderer.invoke('tts:providers'),
     voices: (provider, force) => ipcRenderer.invoke('tts:voices', provider, force),
-    test: () => ipcRenderer.invoke('tts:test'),
+    test: (payload) => ipcRenderer.invoke('tts:test', payload ?? null),
     speak: (text) => ipcRenderer.invoke('tts:speak', text),
     ack: () => ipcRenderer.send('tts:ack'),
     skip: () => ipcRenderer.invoke('tts:skip'),

@@ -6,7 +6,8 @@
  * 每个面板可以单独弹成一个无边框小窗，也可以像 Blender 的功能区那样**拖到一起合并**：
  * 把 B 拖到 A 的底边 → 上下合成一个与 A 等宽的窗口；拖到侧边 → 左右合并；
  * 拖到「已经左右合并的窗口」的底部正中间 → 变成 左上 / 右上 / 底部 三格。
- * 合并后透明度、字号跟宿主（A）走；再把其中一格拖出去，就拆回独立窗口。
+ * 合并后透明度、字号跟宿主（A）走；再把其中一格拖出去，就拆回独立窗口 ——
+ * 拆出去的那一格回到它**合并前**自己的透明度 / 字号（合并时记在 float.groups[].before 里）。
  *
  * 拖动是**手动**的：渲染层按住抓手 → 主进程按光标位置挪窗口。不是系统的
  * `-webkit-app-region: drag` —— 那等于把窗口当标题栏拖，拖到屏幕顶上 Windows 11
@@ -79,6 +80,15 @@ function clampPanel(panel, cfg) {
       // 没有就是老配置，恢复时不做换算
       sf: Number.isFinite(sfNum) && sfNum > 0 ? sfNum : null,
     },
+  }
+}
+
+/** 某一格**合并前**自己的透明度 / 字号（拆出去的时候照着还原） */
+function parkedOf(raw) {
+  const f = raw || {}
+  return {
+    opacity: num(f.opacity, 0.95, 0.2, 1),
+    scale: num(f.scale, 100, 50, 200),
   }
 }
 
@@ -266,6 +276,37 @@ class FloatWindows {
     return this.panelCfg(g.panels[0])
   }
 
+  /**
+   * 某一格要离开这扇合并窗了：把它**合并前**的透明度 / 字号还给它。
+   *
+   * 合并时这些格被改成了宿主的值（整扇窗只能有一套旋钮），离开就该各回各的。
+   * 没记过（本来就是宿主、或者老配置里没有这一笔）就什么都不做。
+   */
+  unpark(g, panel) {
+    const own = g && g.parked ? g.parked[panel] : null
+    if (g && g.parked) delete g.parked[panel]
+    return own || null
+  }
+
+  /** 清洗「合并前的旋钮」：只认还在这扇窗里、且不是宿主的那些格 */
+  parkedFrom(raw, panels) {
+    const out = {}
+    if (!raw || typeof raw !== 'object') return out
+    for (const p of panels || []) {
+      if (p === panels[0]) continue
+      const v = raw[p]
+      if (!v || typeof v !== 'object') continue
+      out[p] = parkedOf(v)
+    }
+    return out
+  }
+
+  /** 宿主（能拖整扇窗的那一格）换了：新宿主自己说了算，不留还原值 */
+  settleHost(g) {
+    if (!g || !g.parked || !g.panels.length) return
+    delete g.parked[g.panels[0]]
+  }
+
   groupOfPanel(panel) {
     return this.groups.find((g) => g.panels.includes(panel) && !g.win.isDestroyed()) || null
   }
@@ -391,7 +432,8 @@ class FloatWindows {
     }
 
     const w = new BrowserWindow({ ...opts, show: false })
-    const g = { id: `g${this.seq++}`, layout, panels, win: w }
+    // parked：这一扇里各格**合并前**的透明度 / 字号（拆出去 / 收起时还回去）
+    const g = { id: `g${this.seq++}`, layout, panels, win: w, parked: {} }
     this.groups.push(g)
     opts.title = this.titleOf(g)
     this.say(`打开${this.titleOf(g)}`)
@@ -537,6 +579,11 @@ class FloatWindows {
     this.say(`${this.titleOf(g)}被关掉了（× 或窗框），内容回到弹幕姬`)
     const patch = { panels: {} }
     for (const p of g.panels) patch.panels[p] = { opened: false }
+    // 合并时跟着宿主走的那几格：窗都没了，各回各的
+    for (const p of g.panels) {
+      const own = this.unpark(g, p)
+      if (own) patch.panels[p] = { ...patch.panels[p], ...own }
+    }
     this.o.patchConfig(patch)
     this.saveGroups()
     this.push()
@@ -590,6 +637,10 @@ class FloatWindows {
     // 退出时别把开关拨回关（见 shutdown）
     if (this.quitting) return
     this.o.patchConfig({ panels: { [panel]: { opened: false } } })
+    // 这一格离开合并窗了：把它合并前的透明度 / 字号还给它
+    const own = this.unpark(g, panel)
+    if (own) this.o.patchConfig({ panels: { [panel]: own } })
+    this.settleHost(g)
     this.saveGroups()
     this.say(`${this.label(panel)}已收起，内容回到弹幕姬`)
     this.push()
@@ -717,7 +768,8 @@ class FloatWindows {
       if (!panels.every((p) => opened.includes(p) && !used.has(p))) continue
       panels.forEach((p) => used.add(p))
       try {
-        await this.createGroup(layout, entry.bounds || null)
+        const g = await this.createGroup(layout, entry.bounds || null)
+        if (g) g.parked = this.parkedFrom(entry.before, g.panels)
       } catch (e) {
         this.say(`恢复合并浮窗失败：${e?.message || e}`)
       }
@@ -789,7 +841,11 @@ class FloatWindows {
       if (g.panels.length < 2) continue
       const b = this.boundsOf(g)
       if (!b) continue
-      list.push({ layout: g.layout, bounds: b })
+      const entry = { layout: g.layout, bounds: b }
+      // 各格合并前的透明度 / 字号跟着一起存 —— 重启之后拆出来照样还原
+      const before = this.parkedFrom(g.parked, g.panels)
+      if (Object.keys(before).length) entry.before = before
+      list.push(entry)
     }
     this.o.patchConfig({ groups: list })
   }
@@ -1140,7 +1196,13 @@ class FloatWindows {
     // 透明度 / 字号继承宿主：被并进来的那些格改成宿主主面板的值
     const host = this.panelCfg(target.panels[0])
     const patch = { panels: {} }
-    for (const p of src.panels) patch.panels[p] = { opacity: host.opacity, scale: host.scale }
+    // 改之前先记下它们自己原来的值 —— 拆出去 / 收起的时候要还回去（用户点名）
+    const parked = { ...(target.parked || {}) }
+    for (const p of src.panels) {
+      const own = (src.parked && src.parked[p]) || this.panelCfg(p)
+      parked[p] = { opacity: own.opacity, scale: own.scale }
+      patch.panels[p] = { opacity: host.opacity, scale: host.scale }
+    }
     this.o.patchConfig(patch)
 
     const srcName = this.titleOf(src)
@@ -1148,6 +1210,9 @@ class FloatWindows {
 
     target.layout = layout
     target.panels = leavesOf(layout)
+    // 新宿主（能拖整扇窗的那一格）自己说了算，不留还原值
+    target.parked = parked
+    this.settleHost(target)
     this.applyTo(target.win, this.panelCfg(target.panels[0]), this.cfg().alwaysOnTop !== false)
     try {
       target.win.setTitle(this.titleOf(target))
@@ -1174,8 +1239,13 @@ class FloatWindows {
     const r = rects[panel]
     const next = removeLeaf(g.layout, panel)
     if (!next) return null
+    // 旋钮 / 位置刚动完就拆：先把没落盘的补上，再把这一格还原成合并前的样子
+    this.flushPending(g)
+    const own = this.unpark(g, panel)
+    if (own) this.o.patchConfig({ panels: { [panel]: own } })
     g.layout = next
     g.panels = leavesOf(next)
+    this.settleHost(g)
     try {
       g.win.setTitle(this.titleOf(g))
     } catch {

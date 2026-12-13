@@ -98,6 +98,7 @@ export default function FloatPage({ config, patch, notify }: Props) {
           {FLOAT_PANELS.map((p) => (
             <Row key={p.id} label={p.label} hint={p.desc}>
               <Switch
+                tour={`float-${p.id}`}
                 value={opened(p.id)}
                 onChange={(v) => (v ? openFloat(p.id) : closeFloat(p.id))}
               />

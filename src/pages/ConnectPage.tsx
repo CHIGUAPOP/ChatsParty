@@ -120,7 +120,7 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
           help="短号会自动换算成真实房间号"
         >
           <div className="row">
-            <TextField label="直播间号" value={roomId} onChange={setRoomId} placeholder="例如 21452505" />
+            <TextField tour="room" label="直播间号" value={roomId} onChange={setRoomId} placeholder="例如 21452505" />
             <Button onClick={connect} disabled={busy} icon="play">
               连接
             </Button>
@@ -140,6 +140,7 @@ export default function ConnectPage({ config, patch, notify, loginInfo, setLogin
         </SettingsGroup>
 
         <SettingsGroup
+          tour="login"
           icon="users"
           title="B站扫码登录"
           help="登录后能看到完整昵称、能发弹幕，弹幕也不会被脱敏"

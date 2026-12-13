@@ -240,15 +240,18 @@ export function Row({
   hint,
   help,
   children,
+  tour,
 }: {
   label?: string
   hint?: string
   /** 完整说明：平时不显示，鼠标停在标题上（或点一下标题旁的 ⓘ）才弹出来 */
   help?: string
   children: React.ReactNode
+  /** 气泡教程要指着这一行时给一个标记（渲染成 data-tour） */
+  tour?: string
 }) {
   return (
-    <div className="row row--between row--setting">
+    <div className="row row--between row--setting" data-tour={tour}>
       {(label || hint) && (
         <div className="row__text">
           {label && (
@@ -280,6 +283,7 @@ export function SettingsGroup({
   actions,
   wide,
   children,
+  tour,
 }: {
   icon?: string
   /** 不给标题就是「无头分组」：外面已经有折叠头 / 分区标题在说明这一组是什么时用，免得标题出现两次 */
@@ -294,10 +298,12 @@ export function SettingsGroup({
    */
   wide?: boolean
   children: React.ReactNode
+  /** 气泡教程要指着整张卡时给一个标记（渲染成 data-tour） */
+  tour?: string
 }) {
   const bare = !icon && !title && !desc && !actions
   return (
-    <div className={`card sgroup${wide ? ' sgroup--wide' : ''}${bare ? ' sgroup--bare' : ''}`}>
+    <div className={`card sgroup${wide ? ' sgroup--wide' : ''}${bare ? ' sgroup--bare' : ''}`} data-tour={tour}>
       {!bare && (
         <div className="sgroup__head">
           {icon && (
@@ -339,6 +345,7 @@ export function Button({
   disabled,
   small,
   icon,
+  tour,
 }: {
   children?: React.ReactNode
   onClick?: () => void
@@ -346,6 +353,8 @@ export function Button({
   disabled?: boolean
   small?: boolean
   icon?: string
+  /** 气泡教程要指着它时给一个标记（渲染成 data-tour） */
+  tour?: string
 }) {
   return (
     <button
@@ -353,6 +362,7 @@ export function Button({
       onClick={onClick}
       disabled={disabled}
       type="button"
+      data-tour={tour}
     >
       {icon && <Icon name={icon} size={20} />}
       {children}
@@ -428,13 +438,23 @@ export function LoadingIndicator({
 
 /* --------------------------------- 开关 --------------------------------- */
 
-export function Switch({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+export function Switch({
+  value,
+  onChange,
+  tour,
+}: {
+  value: boolean
+  onChange: (v: boolean) => void
+  /** 气泡教程要指着它时给一个标记（渲染成 data-tour） */
+  tour?: string
+}) {
   return (
     <button
       type="button"
       className={`switch${value ? ' is-on' : ''}`}
       role="switch"
       aria-checked={value}
+      data-tour={tour}
       onClick={() => onChange(!value)}
     >
       <span className="switch__knob" />
@@ -633,6 +653,7 @@ export function TextField({
   hint,
   onEnter,
   onBlur,
+  tour,
 }: {
   label: string
   value: string
@@ -646,13 +667,15 @@ export function TextField({
   onEnter?: () => void
   /** 失焦回调。和 useLiveSave 搭配时用来把没落盘的补上，并把显示切回标准化后的真值 */
   onBlur?: () => void
+  /** 气泡教程要指着这个字段时给一个标记（渲染成 data-tour） */
+  tour?: string
 }) {
   const draft = useDraftInput(value, onChange)
   const id = React.useId()
   return (
     // M3E 的 outlined 文本框：四角 4dp 圆角 + 1dp 描边 + 浮动标签（标签在描边上开缺口）。
     // 早先自己写的那套是「上圆下直 + 只有底部一条线」，和下拉框长得一模一样。
-    <M3eField {...(hint ? { hideSubscript: 'never' as const } : {})}>
+    <M3eField {...(hint ? { hideSubscript: 'never' as const } : {})} data-tour={tour}>
       <label slot="label" htmlFor={id}>
         {label}
       </label>
@@ -728,6 +751,7 @@ export function Select({
   onChange,
   options,
   hint,
+  tour,
 }: {
   label: string
   value: string
@@ -735,12 +759,14 @@ export function Select({
   options: { value: string; label: string }[]
   /** 字段下方的补充说明。写在这里而不是塞进 label：标签一长就会在描边缺口里换行，把字段撑出一截看不见的高度 */
   hint?: string
+  /** 气泡教程要指着它时给一个标记（渲染成 data-tour） */
+  tour?: string
 }) {
   const id = React.useId()
   return (
     // exposed dropdown：容器和文本框同一套形状，尾部多一颗箭头图标 ——
     // 早先是原生 <select> 去掉外观后什么都不补，和输入框第一眼分不清。
-    <M3eField {...(hint ? { hideSubscript: 'never' as const } : {})}>
+    <M3eField {...(hint ? { hideSubscript: 'never' as const } : {})} data-tour={tour}>
       <label slot="label" htmlFor={id}>
         {label}
       </label>

@@ -415,9 +415,9 @@ export default function App() {
             <Onboarding
               config={config as AppConfig}
               patch={patch}
-              notify={notify}
               loginInfo={loginInfo}
-              setLoginInfo={setLoginInfo}
+              page={page}
+              goto={(id) => setPage(id as PageId)}
               onDone={() => setOnboarding(false)}
             />
           )}

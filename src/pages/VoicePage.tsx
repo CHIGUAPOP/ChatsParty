@@ -76,6 +76,31 @@ export default function VoicePage({ config, patch, notify }: Props) {
 
   const preset = providers[t.provider] || null
 
+  /** 跟着提供方换的分步说明（主进程给的；老批次没有就空着） */
+  const guide: string[] = Array.isArray(preset?.guide) ? preset.guide : []
+  /** 申请 Key 的地址：提示里只写域名，真正的跳转交给「去申请 Key」按钮 */
+  const keyHost = (() => {
+    try {
+      return preset?.consoleUrl ? new URL(preset.consoleUrl).host : ''
+    } catch {
+      return ''
+    }
+  })()
+  /** 真要 Key 的才警告；「自定义」经常压根不校验 Key，警告了只会误导 */
+  const keyRequired = preset?.needsKey === true
+  /** 「自定义」没有预置列表：模型和音色得自己写，不能只给一个下拉 */
+  const freeForm = t.provider === 'custom'
+  /** 模型 / 音频格式这两个下拉有没有东西可填：Edge、系统语音没有模型，格式只有一种时不值得占一行 */
+  const showModel = freeForm || (preset?.models?.length || 0) > 0
+  const showFormat = (preset?.formats?.length || 0) > 1
+  /** 「试一句」里写的话；留空就念默认句。纯本地，不落盘 */
+  const [sample, setSample] = React.useState('')
+
+  const openKeyPage = () => {
+    if (!preset?.consoleUrl) return
+    api.app.openExternal(preset.consoleUrl).catch(() => notify('打不开链接', true))
+  }
+
   // 免密钥的提供方（Edge / 系统语音）音色要现取
   const dynamic = t.provider === 'edge' || t.provider === 'system'
 
@@ -123,11 +148,15 @@ export default function VoicePage({ config, patch, notify }: Props) {
     }
   }
 
-  const test = async () => {
+  /**
+   * 试听。text 留空念默认句；voice 给了就只换音色，别的照当前配置。
+   * 走的是主进程那条「验嗓子」的路：不换备用嗓子，配置坏了就得让它坏给你看。
+   */
+  const audition = async (opt?: { text?: string; voice?: string }) => {
     setTesting(true)
     setState('loading')
     try {
-      const r = await api.tts.test()
+      const r = await api.tts.test(opt)
       notify(`合成成功，耗时 ${r.latency} ms`)
     } catch (e: any) {
       notify(String(e?.message || e), true)
@@ -230,13 +259,14 @@ export default function VoicePage({ config, patch, notify }: Props) {
         desc="免密钥就选「Edge 朗读」或「系统语音」"
         help="不想申请 API Key 就选「Edge 朗读」或「系统语音」，都是填好即用。其他 OpenAI 兼容服务选「自定义」后自己填地址和模型。"
         actions={
-          <Button variant="tonal" small onClick={test} disabled={testing} icon="play">
+          <Button variant="tonal" small onClick={() => audition()} disabled={testing} icon="play">
             {testing ? '合成中…' : '测试语音'}
           </Button>
         }
       >
         <div className="grid">
           <Select
+            tour="provider"
             label="提供方"
             value={t.provider}
             onChange={applyProvider}
@@ -255,6 +285,25 @@ export default function VoicePage({ config, patch, notify }: Props) {
           )}
         </div>
 
+        {/* 怎么用：跟着选中的提供方换 */}
+        {guide.length > 0 && (
+          <div className="tts-guide" data-tour="guide">
+            <div className="tts-guide__head">
+              <span className="tts-guide__title">怎么用 · {preset?.name || t.provider}</span>
+              {preset?.consoleUrl && (
+                <Button variant="text" small icon="link" onClick={openKeyPage}>
+                  去申请 Key
+                </Button>
+              )}
+            </div>
+            <ol className="tts-guide__steps">
+              {guide.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ol>
+          </div>
+        )}
+
         {needsKey && (
           <div className="grid" style={{ marginTop: 12 }}>
             <TextField label="Base URL" value={t.baseUrl} onChange={(v) => set('baseUrl', v)} mono />
@@ -268,24 +317,81 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         )}
 
+        {(showModel || showFormat) && (
+          <div className="grid" style={{ marginTop: 12 }}>
+            {showModel &&
+              (freeForm ? (
+                <TextField
+                  label="模型"
+                  value={t.model}
+                  onChange={(v) => set('model', v)}
+                  mono
+                  placeholder="按那家服务的文档填"
+                />
+              ) : (
+                <Select
+                  label="模型"
+                  value={t.model}
+                  onChange={(v) => set('model', v)}
+                  options={(preset?.models || []).map((m: string) => ({ value: m, label: m }))}
+                />
+              ))}
+            {showFormat && (
+              <Select
+                label="音频格式"
+                value={t.format}
+                onChange={(v) => set('format', v)}
+                options={(preset?.formats || []).map((f: string) => ({ value: f, label: f }))}
+              />
+            )}
+          </div>
+        )}
+
+        {/* 音色单独占一行：字段横向伸缩，右边贴着「试听这个音色」—— 换音色时逐个听 */}
+        <div className="tts-voice">
+          {freeForm ? (
+            <TextField
+              label="音色"
+              value={t.voice}
+              onChange={(v) => set('voice', v)}
+              mono
+              placeholder="按那家服务的文档填"
+            />
+          ) : (
+            <Select label="音色" value={t.voice} onChange={(v) => set('voice', v)} options={voiceOptions} />
+          )}
+          <Button
+            tour="audition"
+            variant="text"
+            small
+            icon="play"
+            onClick={() => audition({ voice: t.voice })}
+            disabled={testing}
+          >
+            试听这个音色
+          </Button>
+        </div>
+
         <div className="grid" style={{ marginTop: 12 }}>
-          {(preset?.models?.length || 0) > 0 && (
-            <Select
-              label="模型"
-              value={t.model}
-              onChange={(v) => set('model', v)}
-              options={(preset?.models || []).map((m: string) => ({ value: m, label: m }))}
-            />
-          )}
-          <Select label="音色" value={t.voice} onChange={(v) => set('voice', v)} options={voiceOptions} />
-          {(preset?.formats?.length || 0) > 1 && (
-            <Select
-              label="音频格式"
-              value={t.format}
-              onChange={(v) => set('format', v)}
-              options={(preset?.formats || []).map((f: string) => ({ value: f, label: f }))}
-            />
-          )}
+          <TextField
+            label="试一句"
+            value={sample}
+            onChange={setSample}
+            onEnter={() => audition({ text: sample })}
+            placeholder="留空就念默认那句"
+          />
+          <div className="tts-try">
+            <Button
+              variant="tonal"
+              small
+              icon="play"
+              onClick={() => audition({ text: sample })}
+              disabled={testing}
+            >
+              {testing ? '合成中…' : '试听'}
+            </Button>
+            <span className="row__hint">用当前配置念左边这句话，留空念默认句。</span>
+          </div>
         </div>
 
         {dynamic && (
@@ -301,25 +407,15 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         )}
 
-        {preset?.note && (
-          <div className="tip" style={{ marginTop: 16 }}>
-            {preset.note}
-          </div>
-        )}
-        {needsKey && !t.apiKey && (
+        {keyRequired && !t.apiKey && (
           <div className="tip tip--warn" style={{ marginTop: 12 }}>
-            还没填 API Key，弹幕不会朗读。去 platform.xiaomimimo.com 生成一个，或改用 Edge 朗读 / 系统语音。
-          </div>
-        )}
-        {t.provider === 'custom' && (
-          <div className="tip tip--warn" style={{ marginTop: 12 }}>
-            列表里没有的音色或模型，直接改配置文件。
+            还没填 API Key，弹幕不会朗读。{keyHost ? `去 ${keyHost} 生成一个，` : ''}或改用 Edge 朗读 / 系统语音。
           </div>
         )}
       </SettingsGroup>
       <SettingsGroup icon="check" title="开关">
         <Row label="启用语音播报">
-          <Switch value={t.enabled} onChange={(v) => set('enabled', v)} />
+          <Switch tour="tts-enabled" value={t.enabled} onChange={(v) => set('enabled', v)} />
         </Row>
         <Row label="朗读用户名" hint="关闭后只念弹幕内容">
           <Switch value={t.readUsername} onChange={(v) => set('readUsername', v)} />

@@ -607,6 +607,11 @@ function checkOnboardingUpdateStyle() {
   const aboutSrc = read('src', 'pages', 'AboutPage.tsx')
   const appearanceSrc = read('src', 'pages', 'AppearancePage.tsx')
   const onbSrc = read('src', 'components', 'Onboarding.tsx')
+  const tourSrc = read('src', 'components', 'Tour.tsx')
+  const voicePageSrc = read('src', 'pages', 'VoicePage.tsx')
+  const connectPageSrc = read('src', 'pages', 'ConnectPage.tsx')
+  const overlayPageSrc = read('src', 'pages', 'OverlayPage.tsx')
+  const floatPageSrc = read('src', 'pages', 'FloatPage.tsx')
   const themeSrc = read('src', 'lib', 'theme.ts')
   const floatSrc = read('src', 'float', 'FloatShell.tsx')
   const cssSrc = read('src', 'styles.css')
@@ -620,12 +625,52 @@ function checkOnboardingUpdateStyle() {
     /if \(!fs\.existsSync\(this\.file\)\) \{[\s\S]{0,220}onboardingSeen = false/.test(storeSrc),
   )
   ok('只有明确 false 才弹（undefined 不打扰）', /onboardingSeen === false\) setOnboarding\(true\)/.test(appSrc))
-  ok('向导覆盖五步', /'welcome'[\s\S]{0,600}'done'/.test(onbSrc))
-  ok('单步可以跳过', onbSrc.includes('跳过这一步'))
-  ok('可以全部跳过', onbSrc.includes('全部跳过') && onbSrc.includes('finish'))
+  ok(
+    '教程覆盖完整巡览：登录 / 直播间 / 朗读 / 音色 / 叠加层 / 浮窗',
+    /data-tour="login"/.test(onbSrc) &&
+      /data-tour="room"/.test(onbSrc) &&
+      /data-nav="voice"/.test(onbSrc) &&
+      /data-nav="voices"/.test(onbSrc) &&
+      /data-nav="obs"/.test(onbSrc) &&
+      /data-nav="float"/.test(onbSrc),
+  )
+  ok(
+    '指路等用户点：点中目标 / 页面切过去 / 条件成立都算完成',
+    /done: \{ click: true \}/.test(onbSrc) && /done: \{ page: /.test(onbSrc) && /until: \(snap\)/.test(onbSrc),
+  )
+  ok('气泡挂在 body 上（指得到侧边栏）', /createPortal\([\s\S]*,\s*document\.body/.test(tourSrc))
+  ok(
+    '侧边栏折叠着的分组由这一步自己点开（否则指着空气）',
+    /prepare: \(\) => openNavGroup\('\[data-nav="voice"\]'\)/.test(onbSrc) &&
+      /prepare: \(\) => openNavGroup\('\[data-nav="obs"\]'\)/.test(onbSrc) &&
+      /function openNavGroup/.test(onbSrc),
+  )
+  ok(
+    '引擎把「在 DOM 里但量出来 0×0」当成没找到（折叠的分组里那几项）',
+    /raw\.width > 0 && raw\.height > 0/.test(tourSrc) && /s\.prepare\(\)/.test(tourSrc),
+  )
+  ok('每一步只推进一次（轮询和点击撞在一起不会连跳两步）', /firedRef/.test(tourSrc))
+  const bubbleBlock = (cssSrc.match(/\.tour__bubble \{[\s\S]*?\n\}/) || [''])[0]
+  ok(
+    '气泡位置不过渡（否则切步时会横着飞出屏幕）',
+    /transition: opacity/.test(bubbleBlock) && !/\n\s+left var\(--md-sys-motion-duration-short\)/.test(bubbleBlock),
+  )
+  ok(
+    '教程不挡操作：整层 pointer-events: none，只有气泡能点',
+    /\.tour \{[\s\S]{0,160}pointer-events: none/.test(cssSrc) && /\.tour__bubble \{[\s\S]{0,420}pointer-events: auto/.test(cssSrc),
+  )
+  ok('目标处挖洞 + 高亮框', /\.tour__hole \{/.test(cssSrc) && /\.tour__ring \{/.test(cssSrc))
+  ok('单步可以跳过', tourSrc.includes('跳过这一步'))
+  ok('可以全部跳过', tourSrc.includes('全部跳过') && onbSrc.includes('finish'))
   ok('走完/跳过都记成已看过', /general: \{ onboardingSeen: true \}/.test(onbSrc))
-  ok('引导里能去申请 Key', onbSrc.includes('consoleUrl') && onbSrc.includes('去申请'))
-  ok('引导里能直接切 Edge 免费嗓子', /provider: 'edge'/.test(onbSrc))
+  ok(
+    '页面上的控件带气泡钩子',
+    /tour="provider"/.test(voicePageSrc) &&
+      /tour="audition"/.test(voicePageSrc) &&
+      /tour="room"/.test(connectPageSrc) &&
+      /data-tour="overlay-url"/.test(overlayPageSrc) &&
+      /float-\$\{p\.id\}/.test(floatPageSrc),
+  )
   ok('关于页能重开引导', /onboardingSeen: false/.test(aboutSrc))
   // 自报家门：名字和 AUMID 都得是自己的（不设的话 Windows 上显示的是 electron）
   const claimed = []
@@ -1299,6 +1344,9 @@ async function testVoices() {
 
   console.log('\n[41] GPU 加速渲染开关（默认关，重启生效）')
   testGpuSwitch()
+
+  console.log('\n[42] 朗读页：每个提供方的引导 + 软件内试听')
+  testTtsGuide()
 }
 
 /**
@@ -1890,6 +1938,31 @@ function testFloatWindow() {
   ok(
     '透明度 / 字号继承宿主，并写进被并进来的每一格',
     /patch\.panels\[p\] = \{ opacity: host\.opacity, scale: host\.scale \}/.test(float),
+  )
+  ok(
+    '合并前先记下各格自己的透明度 / 字号（拆出去要还原）',
+    /const parked = \{ \.\.\.\(target\.parked \|\| \{\}\) \}/.test(float) &&
+      /const own = \(src\.parked && src\.parked\[p\]\) \|\| this\.panelCfg\(p\)/.test(float) &&
+      /parked\[p\] = \{ opacity: own\.opacity, scale: own\.scale \}/.test(float),
+  )
+  ok(
+    '拆出去 / 收起时把合并前的值还给它',
+    /const own = this\.unpark\(g, panel\)/.test(float) &&
+      /if \(own\) this\.o\.patchConfig\(\{ panels: \{ \[panel\]: own \} \}\)/.test(float),
+  )
+  ok(
+    '整扇窗被关掉时，各格也各回各的',
+    /const own = this\.unpark\(g, p\)/.test(float) &&
+      /patch\.panels\[p\] = \{ \.\.\.patch\.panels\[p\], \.\.\.own \}/.test(float),
+  )
+  ok('宿主那一格不留还原值（它自己说了算）', /delete g\.parked\[g\.panels\[0\]\]/.test(float))
+  ok(
+    '还原值跟着 float.groups 一起落盘（重启后拆出来照样还原）',
+    /entry\.before = before/.test(float) && /this\.parkedFrom\(entry\.before, g\.panels\)/.test(float),
+  )
+  ok(
+    '读回来的还原值也夹在合理区间里',
+    /function parkedOf\(raw\)[\s\S]{0,200}?num\(f\.opacity, 0\.95, 0\.2, 1\)/.test(float),
   )
   ok(
     '合并没有尺寸补间（每 16ms 改一次窗口大小，底部 UI 会跟着抖）',
@@ -5542,6 +5615,43 @@ function checkVoiceManager() {
   ok('音色页改用摘要 + 入口，不再摊长列表', /管理音色/.test(page) && /voice-summary/.test(page) && !/人使用中/.test(page))
   ok('页面挂着这个面板', /<VoiceManager/.test(page))
   ok('有配套的端到端脚本', fs.existsSync(path.join(root, 'scripts/e2e-voicemanager.cjs')) && /e2e:voicemanager/.test(pkg))
+}
+
+/**
+ * 朗读页的「怎么用」引导 + 软件内试听。
+ *
+ * 用户点破的两件事：换一家提供商没人告诉你怎么用；想先听一句得去开直播。
+ * 所以：每个提供方都要带分步说明（主进程给），界面上要有「试一句」和「试听这个音色」，
+ * 申请 Key 的地址必须按提供方给 —— 以前写死成 MiMo 的，选 OpenAI / Fish 会指错地方。
+ */
+function testTtsGuide() {
+  const root = path.join(__dirname, '..')
+  const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
+  const tts = read('electron/tts.cjs')
+  const main = read('electron/main.cjs')
+  const page = read('src/pages/VoicePage.tsx')
+  const css = read('src/styles.css')
+
+  const guides = (tts.match(/guide: \[/g) || []).length
+  ok('六个提供方都带分步说明', guides >= 6, guides)
+  ok('说明跟着选中的提供方换', /Array\.isArray\(preset\?\.guide\)/.test(page) && /tts-guide__steps/.test(page))
+  ok(
+    '申请 Key 的地址按提供方给（不再写死 MiMo）',
+    /preset\?\.consoleUrl/.test(page) && !/platform\.xiaomimimo\.com 生成一个/.test(page),
+  )
+  ok(
+    '真要 Key 的才警告（自定义服务经常不校验 Key）',
+    /keyRequired = preset\?\.needsKey === true/.test(page) && /keyRequired && !t\.apiKey/.test(page),
+  )
+  ok('有「试一句」+「试听」', /试一句/.test(page) && /audition\(\{ text: sample \}\)/.test(page))
+  ok('音色旁有「试听这个音色」', /试听这个音色/.test(page) && /audition\(\{ voice: t\.voice \}\)/.test(page))
+  ok('自定义提供方的模型 / 音色能自己写（以前只能改配置文件）', /freeForm = t\.provider === 'custom'/.test(page))
+  ok(
+    '试听接口收文本和音色',
+    /ipcMain\.handle\('tts:test', async \(_e, payload\)/.test(main) && /if \(opt\.voice\) cfg\.voice = String\(opt\.voice\)/.test(main),
+  )
+  ok('试听仍然不换备用嗓子', /allowFallback: false/.test(main))
+  ok('引导块有样式', /\.tts-guide \{/.test(css) && /\.tts-voice \{/.test(css))
 }
 
 main().catch((e) => {

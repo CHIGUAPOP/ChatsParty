@@ -1,0 +1,332 @@
+import React from 'react'
+import { createPortal } from 'react-dom'
+import { Button } from './ui'
+
+/**
+ * 气泡教程的引擎：把每一步的说明贴到真实控件旁边，指着它让你去点。
+ *
+ * 三条规矩：
+ *  1. 不挡操作 —— 整层 pointer-events: none，只有气泡自己能点。
+ *  2. 挂在 body 上（portal），所以能指到侧边栏这种内容区之外的控件。
+ *  3. 「指路，等你点」：点中目标、页面真的切过去、或者条件成立，才进下一步；
+ *     每一步都能单独跳过，也能整体跳过。
+ */
+
+export interface TourStep {
+  id: string
+  title: string
+  text: React.ReactNode
+  /** 目标元素的选择器（一般指向 data-tour / data-nav）。不给 = 居中的卡片（开场 / 收尾） */
+  target?: string
+  /** 进入这一步时先把页面切过去。指路去某个入口的步骤不要给 —— 那一步就是要用户自己点 */
+  goto?: string
+  /**
+   * 目标被折叠起来看不见时，由这一步自己把它展开。
+   *
+   * 侧边栏的分组是收起的：指着空气说「点这里」等于没指。
+   * 必须是幂等的（只在真的收着的时候才动手）—— 目标消失时引擎会再调它。
+   */
+  prepare?: () => void
+  /** 完成条件，三种可以叠加；都不给就只能点按钮 */
+  done?: {
+    /** 点中目标就算完成 */
+    click?: boolean
+    /** 当前页变成它就算完成 */
+    page?: string
+    /**
+     * 轮询到它成立就算完成。snap 是进入这一步时给的一份空白快照，
+     * 可以往里记东西做前后对比（「提供商真的换了」就是这么判的）
+     */
+    until?: (snap: Record<string, unknown>) => boolean
+  }
+  /** 给了就显示一个主按钮（纯说明步骤靠它推进） */
+  nextLabel?: string
+  /** 气泡优先贴在哪一侧；不给就按目标位置自动挑 */
+  side?: 'right' | 'left' | 'top' | 'bottom'
+  /** 这一步在等什么，给用户看的一句提示 */
+  waitHint?: string
+}
+
+interface Props {
+  steps: TourStep[]
+  /** 当前页 id —— 用来判断「用户真的切过去了」 */
+  page: string
+  /** 切页 */
+  goto: (page: string) => void
+  /** 走完 / 全部跳过 */
+  onFinish: () => void
+}
+
+interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+type Side = 'right' | 'left' | 'top' | 'bottom'
+
+interface Placement {
+  left: number
+  top: number
+  side: Side | 'center'
+  arrow: number
+}
+
+/** 气泡和目标之间的缝 */
+const GAP = 12
+/** 气泡离窗口边缘至少这么远 */
+const MARGIN = 12
+/** 还没量到气泡真尺寸时先按这个估 */
+const BUBBLE_W = 320
+const BUBBLE_H = 180
+
+export default function Tour({ steps, page, goto, onFinish }: Props) {
+  const [i, setI] = React.useState(0)
+  const step = steps[Math.min(i, steps.length - 1)]
+  const [rect, setRect] = React.useState<Rect | null>(null)
+  const [missing, setMissing] = React.useState(false)
+  const [pos, setPos] = React.useState<Placement | null>(null)
+  const bubbleRef = React.useRef<HTMLDivElement | null>(null)
+  const snapRef = React.useRef<Record<string, unknown>>({})
+  const stepRef = React.useRef(step)
+  const pageRef = React.useRef(page)
+  stepRef.current = step
+  pageRef.current = page
+
+  const isLast = i >= steps.length - 1
+
+  /**
+   * 推进。完成条件是轮询出来的，点击也可能紧跟着触发 —— 同一步里被推两次就会
+   * 一步跳两步（把下一步的说明直接跳过）。所以每一步只认第一次。
+   */
+  const firedRef = React.useRef(false)
+  const advance = React.useCallback(() => {
+    if (firedRef.current) return
+    firedRef.current = true
+    setI((n) => Math.min(n + 1, steps.length - 1))
+  }, [steps.length])
+  const back = React.useCallback(() => {
+    firedRef.current = false
+    setI((n) => Math.max(0, n - 1))
+  }, [])
+
+  /** 气泡摆哪：贴目标旁边，放不下就夹回窗口里；没有目标就居中 */
+  const place = React.useCallback((r: Rect | null) => {
+    const b = bubbleRef.current
+    const bw = b ? b.offsetWidth : BUBBLE_W
+    const bh = b ? b.offsetHeight : BUBBLE_H
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    if (!r) {
+      const next: Placement = {
+        left: Math.round((vw - bw) / 2),
+        top: Math.round((vh - bh) / 2),
+        side: 'center',
+        arrow: 0,
+      }
+      setPos((prev) => (prev && prev.left === next.left && prev.top === next.top && prev.side === next.side ? prev : next))
+      return
+    }
+    const side = stepRef.current.side || autoSide(r, vw, vh)
+    let left = 0
+    let top = 0
+    if (side === 'right') {
+      left = r.x + r.w + GAP
+      top = r.y + r.h / 2 - bh / 2
+    } else if (side === 'left') {
+      left = r.x - GAP - bw
+      top = r.y + r.h / 2 - bh / 2
+    } else if (side === 'bottom') {
+      left = r.x + r.w / 2 - bw / 2
+      top = r.y + r.h + GAP
+    } else {
+      left = r.x + r.w / 2 - bw / 2
+      top = r.y - GAP - bh
+    }
+    left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - bw - MARGIN))
+    top = Math.min(Math.max(MARGIN, top), Math.max(MARGIN, vh - bh - MARGIN))
+    const vertical = side === 'left' || side === 'right'
+    const arrow = vertical
+      ? Math.min(Math.max(18, r.y + r.h / 2 - top), Math.max(18, bh - 18))
+      : Math.min(Math.max(18, r.x + r.w / 2 - left), Math.max(18, bw - 18))
+    const next: Placement = { left: Math.round(left), top: Math.round(top), side, arrow: Math.round(arrow) }
+    setPos((prev) =>
+      prev && prev.left === next.left && prev.top === next.top && prev.side === next.side && prev.arrow === next.arrow
+        ? prev
+        : next,
+    )
+  }, [])
+
+  // 进入新的一步：清掉上一步的位置和快照，需要的话把页面切过去
+  React.useEffect(() => {
+    snapRef.current = {}
+    firedRef.current = false
+    setRect(null)
+    setPos(null)
+    setMissing(false)
+    const s = steps[Math.min(i, steps.length - 1)]
+    if (s.goto && pageRef.current !== s.goto) goto(s.goto)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i])
+
+  // 找目标、量位置、盯完成条件。轮询比事件省心：目标可能晚一点才渲染出来，
+  // 量出来的位置也会跟着布局变（下拉框展开、卡片被撑高）
+  React.useEffect(() => {
+    let dead = false
+    let tries = 0
+    let scrolled = false
+    let lastPrepare = 0
+    const tick = () => {
+      if (dead) return
+      const s = stepRef.current
+      if (s.done?.page && pageRef.current === s.done.page) {
+        advance()
+        return
+      }
+      if (s.done?.until && s.done.until(snapRef.current)) {
+        advance()
+        return
+      }
+      if (!s.target) {
+        place(null)
+        return
+      }
+      const el = document.querySelector(s.target) as HTMLElement | null
+      const raw = el ? el.getBoundingClientRect() : null
+      /**
+       * 「找到了」不等于「看得见」：侧边栏折叠起来的分组里那几项还在 DOM 里，
+       * 只是 display:none —— 量出来是 0×0。拿它去挖洞就是屏幕左上角一个小黑点，
+       * 气泡还会被夹到左上角去。
+       */
+      const visible = Boolean(raw && raw.width > 0 && raw.height > 0)
+      if (!el || !raw || !visible) {
+        tries += 1
+        setRect((prev) => (prev ? null : prev))
+        // 收着的话让这一步自己把它点开（最多每秒一次，别跟轮询打架）
+        if (el && s.prepare && Date.now() - lastPrepare > 1000) {
+          lastPrepare = Date.now()
+          s.prepare()
+        }
+        // 找了 3 秒还没找到：别干等，居中显示并说明情况
+        if (tries > 25) {
+          setMissing(true)
+          place(null)
+        }
+        return
+      }
+      setMissing(false)
+      if (!scrolled) {
+        scrolled = true
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      }
+      const next: Rect = { x: raw.left, y: raw.top, w: raw.width, h: raw.height }
+      setRect((prev) =>
+        prev &&
+        Math.abs(prev.x - next.x) < 0.5 &&
+        Math.abs(prev.y - next.y) < 0.5 &&
+        Math.abs(prev.w - next.w) < 0.5 &&
+        Math.abs(prev.h - next.h) < 0.5
+          ? prev
+          : next,
+      )
+      place(next)
+    }
+    tick()
+    const timer = window.setInterval(tick, 120)
+    return () => {
+      dead = true
+      window.clearInterval(timer)
+    }
+  }, [i, advance, place])
+
+  // 「点中目标就算完成」：捕获阶段听，免得被页面自己的处理吞掉
+  React.useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const s = stepRef.current
+      if (!s.done?.click || !s.target) return
+      const el = document.querySelector(s.target)
+      if (el && e.target instanceof Node && el.contains(e.target)) advance()
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [advance])
+
+  const arrowStyle: React.CSSProperties =
+    pos && (pos.side === 'left' || pos.side === 'right')
+      ? { top: pos.arrow - 6 }
+      : { left: pos ? pos.arrow - 6 : 0 }
+
+  return createPortal(
+    <div className="tour">
+      {rect ? (
+        <>
+          <div
+            className="tour__hole"
+            style={{ left: rect.x - 4, top: rect.y - 4, width: rect.w + 8, height: rect.h + 8 }}
+          />
+          <div
+            className="tour__ring"
+            style={{ left: rect.x - 4, top: rect.y - 4, width: rect.w + 8, height: rect.h + 8 }}
+          />
+        </>
+      ) : !step.target || missing ? (
+        <div className="tour__scrim" />
+      ) : null}
+
+      <div
+        ref={bubbleRef}
+        className={`tour__bubble${pos ? ' is-ready' : ''}${pos?.side === 'center' ? ' is-center' : ''}`}
+        role="dialog"
+        aria-label={step.title}
+        style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: 0 }}
+      >
+        {pos && pos.side !== 'center' && (
+          <span className="tour__arrow" data-side={pos.side} style={arrowStyle} />
+        )}
+        <div className="tour__meta">
+          {i + 1} / {steps.length}
+        </div>
+        <h3 className="tour__title">{step.title}</h3>
+        <div className="tour__text">{step.text}</div>
+        {step.waitHint && !missing && <div className="tour__wait">{step.waitHint}</div>}
+        {missing && (
+          <div className="tour__missing">
+            这一步的控件这会儿没找到（可能在别的页面，或还没展开）。可以先跳过。
+          </div>
+        )}
+        <div className="tour__foot">
+          <button type="button" className="tour__link" onClick={onFinish}>
+            全部跳过
+          </button>
+          <span style={{ flex: 1 }} />
+          {i > 0 && (
+            <button type="button" className="tour__link" onClick={back}>
+              上一步
+            </button>
+          )}
+          {!isLast && (
+            <button type="button" className="tour__link" onClick={advance}>
+              跳过这一步
+            </button>
+          )}
+          {step.nextLabel && (
+            <Button small onClick={isLast ? onFinish : advance}>
+              {step.nextLabel}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** 目标在左边就往右放，在右边就往左放；太宽的目标（整块内容）就上下放 */
+function autoSide(r: Rect, vw: number, vh: number): Side {
+  if (r.w > vw * 0.55) return r.y + r.h / 2 < vh / 2 ? 'bottom' : 'top'
+  const cx = r.x + r.w / 2
+  if (cx < vw * 0.35) return 'right'
+  if (cx > vw * 0.65) return 'left'
+  return r.y + r.h / 2 < vh / 2 ? 'bottom' : 'top'
+}

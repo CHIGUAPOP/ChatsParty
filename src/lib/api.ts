@@ -617,7 +617,8 @@ interface Bridge {
   tts: {
     providers: () => Promise<Record<string, any>>
     voices: (provider: string, force?: boolean) => Promise<{ ok: boolean; voices?: any[]; message?: string }>
-    test: () => Promise<{ base64: string; mime: string; latency: number }>
+    /** 试听：text 留空念默认句；voice 给了就只换音色，别的照当前配置 */
+    test: (payload?: { text?: string; voice?: string }) => Promise<{ base64: string; mime: string; latency: number }>
     speak: (text: string) => Promise<{ ok: boolean }>
     ack: () => void
     skip: () => Promise<{ skipped: boolean; pending: boolean; queued: number }>
