@@ -13,6 +13,7 @@ import {
   VolumeSlider,
   useLiveSave } from '../components/ui'
 import { ToneTableEditor } from '../components/ToneTable'
+import { providerPatch } from '../lib/tts-preset'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -132,15 +133,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
   const applyProvider = async (id: string) => {
     const p = providers[id]
     if (!p) return
-    const firstVoice = p.voices?.[0]?.id ?? p.voices?.[0] ?? ''
-    await patch({
-      tts: {
-        provider: id,
-        protocol: p.protocol,
-        baseUrl: p.baseUrl || (id === 'custom' ? t.baseUrl : ''),
-        model: p.models?.[0] || (id === 'custom' ? t.model : ''),
-        voice: firstVoice || (id === 'custom' ? t.voice : ''),
-        format: p.formats?.[0] || t.format } })
+    await patch({ tts: providerPatch(p, { baseUrl: t.baseUrl, model: t.model, voice: t.voice, format: t.format }) })
     if (id === 'system') {
       // 系统语音默认音色取自本机列表，取完再回填
       const r = await api.tts.voices('system').catch(() => null)

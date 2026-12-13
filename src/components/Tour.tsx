@@ -21,12 +21,12 @@ export interface TourStep {
   /** 进入这一步时先把页面切过去。指路去某个入口的步骤不要给 —— 那一步就是要用户自己点 */
   goto?: string
   /**
-   * 目标被折叠起来看不见时，由这一步自己把它展开。
+   * 进入这一步时顺手替用户做的一件事：配好提供方、打开开关……
    *
-   * 侧边栏的分组是收起的：指着空气说「点这里」等于没指。
-   * 必须是幂等的（只在真的收着的时候才动手）—— 目标消失时引擎会再调它。
+   * 教程要带着人把配置配对，而不是光指着让人自己点 —— 一路指下去，
+   * 走完了还是什么都不配，那不算带着走了一遍。
    */
-  prepare?: () => void
+  apply?: () => void | Promise<void>
   /** 完成条件，三种可以叠加；都不给就只能点按钮 */
   done?: {
     /** 点中目标就算完成 */
@@ -141,25 +141,39 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
      */
     const auto = r.drop ? (['right', 'left', 'top', 'bottom'] as Side[]) : sideOrder(r, vw, vh)
     const want = stepRef.current.side
-    const order = want ? [want, ...auto.filter((s) => s !== want)] : auto
-    const side = order.find((s) => fits(s, r, vw, vh, bw, bh)) || order[0]
-    let left = 0
-    let top = 0
-    if (side === 'right') {
-      left = r.x + r.w + GAP
-      top = r.y + r.h / 2 - bh / 2
-    } else if (side === 'left') {
-      left = r.x - GAP - bw
-      top = r.y + r.h / 2 - bh / 2
-    } else if (side === 'bottom') {
-      left = r.x + r.w / 2 - bw / 2
-      top = r.y + r.h + GAP
-    } else {
-      left = r.x + r.w / 2 - bw / 2
-      top = r.y - GAP - bh
+    const cands = want ? [want, ...auto.filter((s) => s !== want)] : auto
+    /**
+     * 挨个候选位置试，取「不压住目标」的那一侧。
+     *
+     * 以前只按位置硬算，窗口一窄气泡就被夹回目标身上 —— 用户想点输入框，
+     * 点到的却是气泡。压住目标 = 这一步白搭，所以这一条比什么都重要。
+     */
+    let best: { side: Side; left: number; top: number; score: number } | null = null
+    for (const side of cands) {
+      let l = 0
+      let t = 0
+      if (side === 'right') {
+        l = r.x + r.w + GAP
+        t = r.y + r.h / 2 - bh / 2
+      } else if (side === 'left') {
+        l = r.x - GAP - bw
+        t = r.y + r.h / 2 - bh / 2
+      } else if (side === 'bottom') {
+        l = r.x + r.w / 2 - bw / 2
+        t = r.y + r.h + GAP
+      } else {
+        l = r.x + r.w / 2 - bw / 2
+        t = r.y - GAP - bh
+      }
+      const c = clampPos(l, t, vw, vh, bw, bh)
+      const score = overlapArea({ x: c.left, y: c.top, w: bw, h: bh }, r)
+      if (!best || score < best.score) best = { side, left: c.left, top: c.top, score }
+      if (score === 0) break
     }
-    left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - bw - MARGIN))
-    top = Math.min(Math.max(MARGIN, top), Math.max(MARGIN, vh - bh - MARGIN))
+    const pick = best || { side: 'bottom' as Side, left: MARGIN, top: MARGIN, score: 0 }
+    const side = pick.side
+    const left = pick.left
+    const top = pick.top
     const vertical = side === 'left' || side === 'right'
     const arrow = vertical
       ? Math.min(Math.max(18, r.y + r.h / 2 - top), Math.max(18, bh - 18))
@@ -181,6 +195,8 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
     setMissing(false)
     const s = steps[Math.min(i, steps.length - 1)]
     if (s.goto && pageRef.current !== s.goto) goto(s.goto)
+    // 教程替用户做的那件事：出错也别把教程带崩，忽略就行
+    if (s.apply) Promise.resolve().then(() => s.apply!()).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [i])
 
@@ -190,7 +206,6 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
     let dead = false
     let tries = 0
     let scrolled = false
-    let lastPrepare = 0
     const tick = () => {
       if (dead) return
       const s = stepRef.current
@@ -217,11 +232,6 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
       if (!el || !raw || !visible) {
         tries += 1
         setRect((prev) => (prev ? null : prev))
-        // 收着的话让这一步自己把它点开（最多每秒一次，别跟轮询打架）
-        if (el && s.prepare && Date.now() - lastPrepare > 1000) {
-          lastPrepare = Date.now()
-          s.prepare()
-        }
         // 找了 3 秒还没找到：别干等，居中显示并说明情况
         if (tries > 25) {
           setMissing(true)
@@ -360,10 +370,17 @@ function sideOrder(r: Rect, vw: number, vh: number): Side[] {
   return cy < vh / 2 ? ['bottom', 'top', 'right', 'left'] : ['top', 'bottom', 'right', 'left']
 }
 
-/** 这一侧放不放得下（放不下就换一边，别硬挤到屏幕外） */
-function fits(side: Side, r: Rect, vw: number, vh: number, bw: number, bh: number) {
-  if (side === 'right') return r.x + r.w + GAP + bw + MARGIN <= vw
-  if (side === 'left') return r.x - GAP - bw - MARGIN >= 0
-  if (side === 'bottom') return r.y + r.h + GAP + bh + MARGIN <= vh
-  return r.y - GAP - bh - MARGIN >= 0
+/** 夹回窗口里（别让气泡有一半跑到屏幕外） */
+function clampPos(left: number, top: number, vw: number, vh: number, bw: number, bh: number) {
+  return {
+    left: Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - bw - MARGIN)),
+    top: Math.min(Math.max(MARGIN, top), Math.max(MARGIN, vh - bh - MARGIN)),
+  }
+}
+
+/** 两个矩形压在一起的重叠面积 */
+function overlapArea(a: Rect, b: Rect) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+  return w > 0 && h > 0 ? w * h : 0
 }

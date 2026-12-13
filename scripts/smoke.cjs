@@ -629,25 +629,41 @@ function checkOnboardingUpdateStyle() {
     '教程覆盖完整巡览：登录 / 直播间 / 朗读 / 音色 / 叠加层 / 浮窗',
     /data-tour="login"/.test(onbSrc) &&
       /data-tour="room"/.test(onbSrc) &&
-      /data-nav="voice"/.test(onbSrc) &&
-      /data-nav="voices"/.test(onbSrc) &&
-      /data-nav="obs"/.test(onbSrc) &&
-      /data-nav="float"/.test(onbSrc),
+      /data-tour="provider"/.test(onbSrc) &&
+      /data-tour="guide"/.test(onbSrc) &&
+      /data-tour="audition"/.test(onbSrc) &&
+      /data-tour="tts-enabled"/.test(onbSrc) &&
+      /data-tour="voice-search"/.test(onbSrc) &&
+      /data-tour="overlay-url"/.test(onbSrc) &&
+      /data-tour="float-danmaku"/.test(onbSrc),
   )
   ok(
-    '指路等用户点：点中目标 / 页面切过去 / 条件成立都算完成',
-    /done: \{ click: true \}/.test(onbSrc) && /done: \{ page: /.test(onbSrc) && /until: \(snap\)/.test(onbSrc),
+    '页面自己切：教程带着走，不用人去侧边栏找入口',
+    /goto: 'voice'/.test(onbSrc) &&
+      /goto: 'voices'/.test(onbSrc) &&
+      /goto: 'obs'/.test(onbSrc) &&
+      /goto: 'float'/.test(onbSrc) &&
+      !/data-nav=/.test(onbSrc),
+  )
+  ok(
+    '配置自己配：没密钥就切到云端嗓子，并把播报开关打开',
+    /apply: applyCloudProvider/.test(onbSrc) &&
+      /apply: applyEnableTts/.test(onbSrc) &&
+      /enabled: true/.test(onbSrc) &&
+      /providerPatch/.test(onbSrc),
+  )
+  ok(
+    '要动手的只剩一处：点一下试听（其余教程替你做）',
+    /done: \{ click: true \}/.test(onbSrc),
   )
   ok('气泡挂在 body 上（指得到侧边栏）', /createPortal\([\s\S]*,\s*document\.body/.test(tourSrc))
   ok(
-    '侧边栏折叠着的分组由这一步自己点开（否则指着空气）',
-    /prepare: \(\) => openNavGroup\('\[data-nav="voice"\]'\)/.test(onbSrc) &&
-      /prepare: \(\) => openNavGroup\('\[data-nav="obs"\]'\)/.test(onbSrc) &&
-      /function openNavGroup/.test(onbSrc),
+    '引擎把「在 DOM 里但量出来 0×0」当成没找到（折叠的分组里那几项）',
+    /raw\.width > 0 && raw\.height > 0/.test(tourSrc),
   )
   ok(
-    '引擎把「在 DOM 里但量出来 0×0」当成没找到（折叠的分组里那几项）',
-    /raw\.width > 0 && raw\.height > 0/.test(tourSrc) && /s\.prepare\(\)/.test(tourSrc),
+    '气泡永远不压住目标（不然用户想点输入框，点到的却是气泡）',
+    /overlapArea/.test(tourSrc) && /clampPos/.test(tourSrc),
   )
   ok('每一步只推进一次（轮询和点击撞在一起不会连跳两步）', /firedRef/.test(tourSrc))
   ok(
