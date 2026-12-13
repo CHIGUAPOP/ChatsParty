@@ -650,6 +650,13 @@ function checkOnboardingUpdateStyle() {
     /raw\.width > 0 && raw\.height > 0/.test(tourSrc) && /s\.prepare\(\)/.test(tourSrc),
   )
   ok('每一步只推进一次（轮询和点击撞在一起不会连跳两步）', /firedRef/.test(tourSrc))
+  ok(
+    '下拉框：气泡躲到旁边，展开时也不压暗列表（否则列表被挡住，点了像没反应）',
+    /next\.drop = true/.test(tourSrc) &&
+      /r\.drop \?/.test(tourSrc) &&
+      /getAttribute\('aria-expanded'\) === 'true'/.test(tourSrc) &&
+      /!rect\.open &&/.test(tourSrc),
+  )
   const bubbleBlock = (cssSrc.match(/\.tour__bubble \{[\s\S]*?\n\}/) || [''])[0]
   ok(
     '气泡位置不过渡（否则切步时会横着飞出屏幕）',

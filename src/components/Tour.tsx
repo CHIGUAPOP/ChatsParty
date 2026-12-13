@@ -62,6 +62,10 @@ interface Rect {
   y: number
   w: number
   h: number
+  /** 目标是个下拉框：面板是从它底下铺开的，气泡绝不能放在下面 */
+  drop?: boolean
+  /** 下拉已经展开了 —— 这时候不压暗，不然列表灰着还点不准 */
+  open?: boolean
 }
 
 type Side = 'right' | 'left' | 'top' | 'bottom'
@@ -128,7 +132,17 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
       setPos((prev) => (prev && prev.left === next.left && prev.top === next.top && prev.side === next.side ? prev : next))
       return
     }
-    const side = stepRef.current.side || autoSide(r, vw, vh)
+    /**
+     * 往哪边放。
+     *
+     * 下拉框是特例：面板从目标底下铺开，气泡放下面就正好压住列表 ——
+     * 用户看到「点了没反应」（列表其实开了，只是被气泡和压暗层挡住）。
+     * 所以下拉一律先试右边。
+     */
+    const auto = r.drop ? (['right', 'left', 'top', 'bottom'] as Side[]) : sideOrder(r, vw, vh)
+    const want = stepRef.current.side
+    const order = want ? [want, ...auto.filter((s) => s !== want)] : auto
+    const side = order.find((s) => fits(s, r, vw, vh, bw, bh)) || order[0]
     let left = 0
     let top = 0
     if (side === 'right') {
@@ -221,12 +235,20 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
         el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       }
       const next: Rect = { x: raw.left, y: raw.top, w: raw.width, h: raw.height }
+      /** 下拉框：面板从底下铺开，气泡要躲到旁边；面板展开了就别再压暗它 */
+      const combo = el.matches('m3e-select, select') ? el : el.querySelector('m3e-select, select')
+      if (combo) {
+        next.drop = true
+        next.open = combo.getAttribute('aria-expanded') === 'true'
+      }
       setRect((prev) =>
         prev &&
         Math.abs(prev.x - next.x) < 0.5 &&
         Math.abs(prev.y - next.y) < 0.5 &&
         Math.abs(prev.w - next.w) < 0.5 &&
-        Math.abs(prev.h - next.h) < 0.5
+        Math.abs(prev.h - next.h) < 0.5 &&
+        prev.drop === next.drop &&
+        prev.open === next.open
           ? prev
           : next,
       )
@@ -261,10 +283,13 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
     <div className="tour">
       {rect ? (
         <>
-          <div
-            className="tour__hole"
-            style={{ left: rect.x - 4, top: rect.y - 4, width: rect.w + 8, height: rect.h + 8 }}
-          />
+          {/* 下拉展开时不压暗：压暗层会盖住浮在下拉框底下的面板，列表灰着还点不准 */}
+          {!rect.open && (
+            <div
+              className="tour__hole"
+              style={{ left: rect.x - 4, top: rect.y - 4, width: rect.w + 8, height: rect.h + 8 }}
+            />
+          )}
           <div
             className="tour__ring"
             style={{ left: rect.x - 4, top: rect.y - 4, width: rect.w + 8, height: rect.h + 8 }}
@@ -322,11 +347,23 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
   )
 }
 
-/** 目标在左边就往右放，在右边就往左放；太宽的目标（整块内容）就上下放 */
-function autoSide(r: Rect, vw: number, vh: number): Side {
-  if (r.w > vw * 0.55) return r.y + r.h / 2 < vh / 2 ? 'bottom' : 'top'
+/**
+ * 气泡优先贴在哪一侧（按顺序试，第一个放得下的就用它）。
+ * 目标在左边就往右放，在右边就往左放；太宽的目标（整块内容）就上下放。
+ */
+function sideOrder(r: Rect, vw: number, vh: number): Side[] {
   const cx = r.x + r.w / 2
-  if (cx < vw * 0.35) return 'right'
-  if (cx > vw * 0.65) return 'left'
-  return r.y + r.h / 2 < vh / 2 ? 'bottom' : 'top'
+  const cy = r.y + r.h / 2
+  if (r.w > vw * 0.55) return cy < vh / 2 ? ['bottom', 'top', 'right', 'left'] : ['top', 'bottom', 'right', 'left']
+  if (cx < vw * 0.35) return ['right', 'left', 'bottom', 'top']
+  if (cx > vw * 0.65) return ['left', 'right', 'bottom', 'top']
+  return cy < vh / 2 ? ['bottom', 'top', 'right', 'left'] : ['top', 'bottom', 'right', 'left']
+}
+
+/** 这一侧放不放得下（放不下就换一边，别硬挤到屏幕外） */
+function fits(side: Side, r: Rect, vw: number, vh: number, bw: number, bh: number) {
+  if (side === 'right') return r.x + r.w + GAP + bw + MARGIN <= vw
+  if (side === 'left') return r.x - GAP - bw - MARGIN >= 0
+  if (side === 'bottom') return r.y + r.h + GAP + bh + MARGIN <= vh
+  return r.y - GAP - bh - MARGIN >= 0
 }
