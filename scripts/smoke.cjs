@@ -655,6 +655,29 @@ function checkProviderListFallback() {
   )
   ok('渲染层会告诉主进程指针停在哪', /interact/.test(floatShellSrc))
 
+  // ---- m3e 下拉在开发模式下整个不动 ----
+  // m3e-form-field 会给控件装 value 拦截器（直接在控件实例上 defineProperty），
+  // 把 Lit 的原型访问器盖住。Lit 开发模式一查就抛错，控件第一次更新就废了：
+  // 影子根空的，选项一个没收到，菜单永远开不了 —— 看着像软件坏了。
+  // 修法：抢在拦截器装上之前把控件的第一次更新做完。
+  const m3eHookSrc = read('src', 'lib', 'm3e-define-hook.ts')
+  const m3eFixSrc = read('src', 'lib', 'm3e-fix.ts')
+  const mainTsxSrc = read('src', 'main.tsx')
+  ok(
+    'm3e 控件的第一次更新抢在 form-field 装拦截器之前做完',
+    /performUpdate/.test(m3eHookSrc) && /connectedCallback/.test(m3eHookSrc),
+  )
+  ok(
+    '补丁拦在 customElements.define 上（组件晚注册也能补上）',
+    /customElements\.define/.test(m3eHookSrc),
+  )
+  ok(
+    '入口先装补丁，再加载 App',
+    mainTsxSrc.indexOf('m3e-fix') > -1 &&
+      mainTsxSrc.indexOf('m3e-fix') < mainTsxSrc.indexOf("from './App'"),
+  )
+  ok('补丁模块比 m3e 组件注册更早执行', /m3e-define-hook/.test(m3eFixSrc))
+
   // ---- 说明文字不许再被悄悄删掉 ----
   // M3E 改版那阵把各页的说明清了一轮（提交信息里就写着「清掉说明文字」），
   // 结果「音色设计 / 音色选择」这两个功能在界面上没头没尾，用户看不懂了。

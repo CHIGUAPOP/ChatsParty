@@ -1,3 +1,8 @@
+/**
+ * m3e 的组件（下拉框那套）在开发模式下整个不动 —— 根因修在 lib/m3e-fix。
+ * 须排在 App 之前：它要在 m3e 的组件被创建之前就把补丁装好。
+ */
+import './lib/m3e-fix'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'

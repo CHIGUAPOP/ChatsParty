@@ -101,10 +101,13 @@ export default function VoicePage({ config, patch, notify }: Props) {
   /**
    * 「提供方」下拉体检。
    *
-   * 点不动有两种，界面上长得一模一样：
-   *   1. 控件是哑的 —— 选项没到，菜单压根开不了；
+   * 点不动有两种，界面上长得一模一样，只有日志能分开：
+   *   1. 控件是哑的 —— 选项一个没到（控件压根没渲染出来），菜单开不了；
    *   2. 点击根本没进软件 —— 上面盖着别的窗口（浮窗 / OBS / 别的软件）。
-   * 只有日志能分开，所以这里把状态和点击都记下来（带 [cp] 前缀的会进日志文件）。
+   *
+   * 2026-12-14 那次「提供方点不了」就是第 1 种：m3e-form-field 给控件装的
+   * value 拦截器盖住了 Lit 的访问器，Lit 开发模式一查就抛错，控件第一次更新
+   * 就废了（影子根空的，选项没收到）。根因修在 lib/m3e-fix。
    */
   React.useEffect(() => {
     const field = document.querySelector('[data-tour="provider"]') as HTMLElement | null
@@ -125,7 +128,12 @@ export default function VoicePage({ config, patch, notify }: Props) {
         const menu = document.querySelector('m3e-option-panel')
         const st = { ...snap(), 菜单: Boolean(menu) }
         console.log('[cp] 提供方下拉 点完：' + JSON.stringify(st))
-        if (!menu) {
+        if (menu) return
+        // 两种「点不开」长得一模一样，分开说：选项一个没到 = 控件没渲染出来；
+        // 选项在、菜单却没开 = 点击压根没进软件（上面盖着别的窗口）。
+        if ((st as any).选项 === 0) {
+          notify('下拉框的选项没到（控件没渲染出来）。重启一下软件就好 —— 还不行就把日志发我', true)
+        } else {
           notify('下拉框没打开：多半是上面盖着别的窗口（浮窗 / OBS / 别的软件）。把这个窗口挪到最前面再点一次', true)
         }
       }, 400)

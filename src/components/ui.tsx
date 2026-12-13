@@ -778,6 +778,10 @@ export function Select({
    *
    * 注意：**不要**用 key 重建整个下拉 —— 重建出来的下拉又会撞上同一个坑，
    * 而且用户正开着的菜单会被无声地关掉。
+   *
+   * 还有个大坑在 lib/m3e-fix：m3e-form-field 会给控件装 value 拦截器，
+   * 把 Lit 的原型访问器盖住，Lit 开发模式一查就抛错，控件第一次更新就废了
+   * （选项没收到，菜单永远开不了）。那边修好了，这里不用管。
    */
   React.useEffect(() => {
     const el = ref.current
