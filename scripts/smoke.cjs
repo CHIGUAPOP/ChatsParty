@@ -720,6 +720,53 @@ function checkProviderListFallback() {
     )
   }
 
+  // ---- Fish 的型号清单：官方没开 /models，但规格文件里写着 ----
+  // Fish 的型号写在请求头里，/v1/models 实测 404。唯一可靠的清单来源是官方
+  // openapi.json 里 /v1/tts 的 model 头枚举 —— 所以「获取音频模型」按钮照样得给。
+  {
+    const { PROVIDERS, fishModelsFromSpec, FISH_MODELS } = require('../electron/tts.cjs')
+    const spec = {
+      paths: {
+        '/v1/tts': {
+          post: {
+            parameters: [{ in: 'header', name: 'model', schema: { enum: ['s1', 's3-pro', 's3-pro-free'] } }],
+          },
+        },
+      },
+    }
+    const mined = fishModelsFromSpec(spec)
+    ok(
+      'Fish 的型号清单能从官方规格里挖出来',
+      mined.length === 3 && mined[0] === 's1' && mined[2] === 's3-pro-free',
+      mined.join('/'),
+    )
+    ok(
+      'Fish 也能问官方要新型号（按钮得给）',
+      Boolean(PROVIDERS.fish) && PROVIDERS.fish.canListModels === true,
+    )
+    ok(
+      'Fish 出厂型号是官方那一版（含 s3-pro-free / s3-pro）',
+      FISH_MODELS.includes('s3-pro-free') &&
+        FISH_MODELS.includes('s3-pro') &&
+        FISH_MODELS[0] === 's2.1-pro-free',
+      FISH_MODELS.join('/'),
+    )
+    ok(
+      'Fish 走官方规格而不是 /models',
+      /openapi\.json/.test(ttsSrc) && /fishModelsFromSpec/.test(ttsSrc),
+    )
+    ok(
+      'Fish 失败时会退回免费档（两个免费型号都留着）',
+      /s3-pro-free/.test(ttsSrc) && /s2\.1-pro-free/.test(ttsSrc),
+    )
+    const fbSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'tts-providers.ts'), 'utf8')
+    ok(
+      '渲染层兜底名单也给了 Fish 这个能力',
+      /id: 'fish'[\s\S]*?canListModels: true/.test(fbSrc) &&
+        /id: 'fish'[\s\S]*?s3-pro-free/.test(fbSrc),
+    )
+  }
+
   // ---- 说明文字不许再被悄悄删掉 ----
   // M3E 改版那阵把各页的说明清了一轮（提交信息里就写着「清掉说明文字」），
   // 结果「音色设计 / 音色选择」这两个功能在界面上没头没尾，用户看不懂了。
@@ -5330,7 +5377,11 @@ async function mockTts() {
     ok('402 会换模型重试而不是直接判死', triedModels.length === 3, JSON.stringify(triedModels))
     ok('重试顺序接着试免费模型', triedModels[1] === 's2.1-pro-free', JSON.stringify(triedModels))
     ok('兜底成功的音频照样返回', rescued.base64.length > 0 && rescued.mime === 'audio/mpeg')
-    ok('兜底会报出实际用的模型', rescued.model === 's1' && rescued.fallback === true, JSON.stringify(rescued))
+    ok(
+      '兜底会报出实际用的模型',
+      rescued.model === triedModels[triedModels.length - 1] && rescued.fallback === true,
+      JSON.stringify(rescued),
+    )
 
     // 402 是 API 额度不够，不是 Key 错，别混为一谈
     alwaysFail(402, { message: 'Insufficient API credit' })

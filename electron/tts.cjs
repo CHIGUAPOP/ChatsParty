@@ -147,15 +147,20 @@ const PROVIDERS = {
     consoleUrl: 'https://fish.audio',
     supportsStylePrompt: false,
     canSearch: true,
-    // 官方 openapi.json 里 /v1/tts 的 model 请求头枚举值。
-    // s2.1-pro-free 走平台额度（新账号默认有），其余走 API 额度。
-    models: ['s2.1-pro-free', 's2.1-pro', 's1', 's2-pro'],
+    /** 官方 openapi.json 里写着 /v1/tts 的 model 头枚举，能问出最新的引擎型号 */
+    canListModels: true,
+    // 官方 openapi.json 里 /v1/tts 的 model 请求头枚举（2026-12 实测：
+    // s1 / s2-pro / s2.1-pro / s2.1-pro-free / drama-3 / s3-pro / s3-pro-free，官方默认 s3-pro）。
+    // 名字带 -free 的走平台额度（新账号默认有），其余走 API 额度。
+    // 名单按「免费档在前」排 —— 换提供方时取的是 models[0]，
+    // 第一个必须是免费那档，新用户才不会一上来就撞 402。
+    models: ['s2.1-pro-free', 's3-pro-free', 's2.1-pro', 's3-pro', 's1', 's2-pro', 'drama-3'],
     voices: [], // 没有固定列表，走 GET /model 实时搜
     formats: ['mp3', 'wav'],
     note: 'fish.audio 官方 API。音色库里的音色可直接引用，不用先克隆到自己账号；不绑音色也能用默认音色出声。',
     guide: [
       'Key 必须在 fish.audio 生成 —— fishaudio.org 是另一家同名平台，密钥不通用（会一直 401）。',
-      '模型保持 s2.1-pro-free：新账号只有平台额度，只有这个免费模型能出声；付费模型要另充 API 额度。',
+      '模型保持 s2.1-pro-free（新一点的 s3-pro-free 也免费）：新账号只有平台额度，免费档才出得了声；s3-pro / s2.1-pro / s1 / s2-pro 这些要另充 API 额度。',
       '音色不在这里挑：去「音色」页搜一个并「注册」，再回来在「音色」下拉里选；不绑也能用默认音色出声。',
       '报错：401 拿错平台的 Key；402 API 额度用完（改回免费模型）；403 这把 Key 没有 TTS 权限；404 音色 id 不存在。',
     ],
@@ -401,8 +406,11 @@ const FISH_MODELS = PROVIDERS.fish.models
 const FISH_RETRY_STATUS = new Set([401, 402, 404, 422, 429])
 
 function fishModelChain(primary) {
-  // 免费模型放最前：新账号 API 额度是 0，只有它能出声
-  const want = [primary, 's2.1-pro-free', 's2.1-pro', 's1', 's2-pro']
+  // 免费模型放最前：新账号 API 额度是 0，只有它们能出声。
+  // s2.1-pro-free 排第一 —— Fish 自己回的 402 里点名推荐的就是它；
+  // s3-pro-free 是官方规格里写的免费开发者档，排第二兜底。
+  // 其它型号（s2.1-pro / s3-pro / s1 / s2-pro）都要 API 额度。
+  const want = [primary, 's2.1-pro-free', 's3-pro-free', 's2.1-pro', 's1', 's2-pro']
   return want.filter((m, i) => m && want.indexOf(m) === i)
 }
 
@@ -657,6 +665,21 @@ async function listVoices(provider, { force } = {}) {
  */
 const AUDIO_MODEL = /tts|audio|speech|voice/i
 
+/**
+ * 从 Fish 官方 openapi.json 里挖出 /v1/tts 的 model 请求头枚举。
+ *
+ * 那是 Fish 当前全部可用的引擎型号（s1 / s2-pro / s3-pro …）。
+ * 官方没开 /v1/models（实测 404），这份规格就是唯一的清单来源。
+ */
+function fishModelsFromSpec(spec) {
+  const op = spec?.paths?.['/v1/tts']?.post
+  const params = Array.isArray(op?.parameters) ? op.parameters : []
+  const prm = params.find((x) => x && x.in === 'header' && String(x.name || '').toLowerCase() === 'model')
+  const en = prm?.schema?.enum
+  if (!Array.isArray(en)) return []
+  return [...new Set(en.map((x) => String(x)).filter(Boolean))]
+}
+
 async function listAudioModels(cfg) {
   const t = cfg?.tts || {}
   const id = String(t.provider || '')
@@ -671,8 +694,47 @@ async function listAudioModels(cfg) {
     return out
   }
   if (id === 'fish') {
-    // Fish 的模型名写在请求头里，官方没开 /models 接口
-    out.message = 'Fish 官方没开模型列表接口，型号得照文档填'
+    // Fish 没有 /v1/models（实测 404），但型号清单写在它自己的 openapi.json 里：
+    // /v1/tts 的 model 请求头带一个枚举，那就是当前全部可用的引擎型号。
+    // 这条路不用密钥也能问（openapi.json 是公开的）。
+    //
+    // 枚举里全是 s1 / s2-pro / s3-pro 这种名字，没有 tts / audio 字样 ——
+    // 所以不能套 AUDIO_MODEL 那套过滤（一过滤就全筛没了），它本来就是纯 TTS 引擎清单。
+    const fbase = normalizeBase(t.baseUrl) || p.baseUrl
+    let spec
+    try {
+      spec = await httpJson(`${fbase}/openapi.json`, {
+        headers: { Accept: 'application/json' },
+        timeoutMs: 20000,
+        mode: resolveMode(id, cfg),
+      })
+    } catch (e) {
+      out.message = e.message || String(e)
+      return out
+    }
+    out.status = spec.status
+    if (!spec.ok) {
+      out.message = describeHttpError(spec.status, spec.text, {
+        label: p.name,
+        hint: '拿不到官方型号清单，就在「模型」里手动填型号名（Fish 的型号写在请求头里）。',
+      })
+      return out
+    }
+    const ids = fishModelsFromSpec(spec.data)
+    if (!ids.length) {
+      out.message = '官方 openapi.json 里没找到 /v1/tts 的型号枚举，型号得照文档填'
+      return out
+    }
+    const known = p.models || []
+    const added = ids.filter((m) => !known.includes(m))
+    out.added = added
+    out.models = mergeAudioModels(known, added)
+    out.ok = true
+    const free = ids.filter((m) => /-free$/i.test(m))
+    out.message = added.length
+      ? `Fish 官方清单共 ${ids.length} 个引擎型号，其中 ${added.length} 个是新的：${added.join('、')}`
+      : `Fish 官方清单共 ${ids.length} 个引擎型号，都是已知的，没有新的` +
+        (free.length ? `（免费档：${free.join('、')}；其余要 API 额度）` : '')
     return out
   }
   const base = normalizeBase(t.baseUrl) || p.baseUrl
@@ -745,6 +807,7 @@ module.exports = {
   listVoices,
   listAudioModels,
   mergeAudioModels,
+  fishModelsFromSpec,
   probeFish,
   synthFish,
   FISH_MODELS,
