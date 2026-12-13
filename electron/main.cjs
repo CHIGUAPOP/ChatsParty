@@ -10,7 +10,7 @@ const { BilibiliAPI } = require('./bilibili/api.cjs')
 const BVIDEO = require('./bilibili/video.cjs')
 const { QrLogin, collectCredentials } = require('./bilibili/auth.cjs')
 const { LiveClient } = require('./bilibili/live.cjs')
-const { PROVIDERS, synthesize, listVoices, probeFish, canFallback, classifyFailure, missingKey } = require('./tts.cjs')
+const { PROVIDERS, synthesize, listVoices, listAudioModels, mergeAudioModels, probeFish, canFallback, classifyFailure, missingKey } = require('./tts.cjs')
 /**
  * 真正的合成入口。默认就是 tts.cjs 那份，**只有 e2e 会替换它**（注入超时 / 402），
  * 生产代码一律走 synthesize。
@@ -2998,7 +2998,76 @@ function registerIpc() {
   ipcMain.handle('viewers:state', () => viewersSnapshot())
   ipcMain.handle('viewers:refresh', () => refreshViewers({ manual: true }))
 
-  ipcMain.handle('tts:providers', () => PROVIDERS)
+  /**
+   * 拉回来的音频模型放在这儿（不进配置）。
+   *
+   * 它是「应用从网上查到的数据」，不是用户设置 —— 导出配置时不该带上，
+   * 也不该被当成用户改过的东西。
+   */
+  function ttsModelsFile() {
+    return path.join(app.getPath('userData'), 'tts-models.json')
+  }
+
+  function readTtsModels() {
+    try {
+      const f = ttsModelsFile()
+      if (!fs.existsSync(f)) return {}
+      const o = JSON.parse(fs.readFileSync(f, 'utf8'))
+      return o && typeof o === 'object' ? o : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function writeTtsModels(obj) {
+    try {
+      const f = ttsModelsFile()
+      fs.mkdirSync(path.dirname(f), { recursive: true })
+      fs.writeFileSync(f, JSON.stringify(obj, null, 2), 'utf8')
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * 提供方名单 + 之前拉到的音频模型。
+   *
+   * 拉到的型号接在已知名单后面 —— 换提供方时取的是 models[0]，
+   * 新的抢到第一位就等于自动换模型了，用户没点头的事不能替他做。
+   */
+  function providersWithModels() {
+    const cache = readTtsModels()
+    const out = {}
+    for (const [id, p] of Object.entries(PROVIDERS)) {
+      const known = p.models || []
+      const extra = Array.isArray(cache[id]) ? cache[id] : []
+      const models = mergeAudioModels(known, extra)
+      out[id] = models.length > known.length ? { ...p, models } : p
+    }
+    return out
+  }
+
+  ipcMain.handle('tts:providers', () => providersWithModels())
+
+  /**
+   * 手动拉一次音频模型。
+   *
+   * 只在用户点了按钮时才去问平台：各家随时上新，但没必要在后台偷偷撞网络。
+   * 拉到的新型号存进 userData/tts-models.json（重启还在）；
+   * **不会**改掉用户正在用的型号 —— 换不换由他自己在下拉里选。
+   */
+  ipcMain.handle('tts:fetchModels', async () => {
+    const cfg = store.get()
+    const r = await listAudioModels(cfg)
+    if (r.ok && r.added.length) {
+      const cache = readTtsModels()
+      const cur = Array.isArray(cache[r.provider]) ? cache[r.provider] : []
+      writeTtsModels({ ...cache, [r.provider]: [...cur, ...r.added.filter((m) => !cur.includes(m))] })
+    }
+    log?.info(`[tts] 拉音频模型 ${r.provider} ok=${r.ok} 新增 ${r.added.length} 个`, r.message || '')
+    return r
+  })
 
   ipcMain.handle('bili:qr:generate', async () => {
     ensureSession()

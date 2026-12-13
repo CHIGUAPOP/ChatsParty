@@ -678,6 +678,48 @@ function checkProviderListFallback() {
   )
   ok('补丁模块比 m3e 组件注册更早执行', /m3e-define-hook/.test(m3eFixSrc))
 
+  // ---- 拉音频型号：手动点、拉到只加进下拉、绝不自动换 ----
+  // 型号是唯一没法写死的东西（各家随时上新），所以给个按钮让用户自己去问。
+  // 但点这个按钮只是「让我看看有哪些」，不等于「帮我换」—— 换不换得他自己选。
+  const fetchHandler = (() => {
+    const i = mainSrc.indexOf("ipcMain.handle('tts:fetchModels'")
+    return i < 0 ? '' : mainSrc.slice(i, i + 1400)
+  })()
+  const fetchUi = (() => {
+    const i = voiceSrc.indexOf('const fetchAudioModels')
+    if (i < 0) return ''
+    const j = voiceSrc.indexOf('\n  }\n', i)
+    return voiceSrc.slice(i, j < 0 ? voiceSrc.length : j)
+  })()
+  ok(
+    '朗读页有「获取音频型号」的按钮',
+    /获取音频模型/.test(voiceSrc) && /canListModels/.test(voiceSrc),
+  )
+  ok('主进程会问平台的模型接口', /listAudioModels/.test(ttsSrc) && /\/models/.test(ttsSrc))
+  ok(
+    '新型号接在已知名单后面（换提供方时不会抢到第一个）',
+    /\[\.\.\.(base|known), \.\.\.(extra|added)\]/.test(ttsSrc),
+  )
+  ok('拉到的型号会落盘保存', /tts-models\.json/.test(mainSrc))
+  ok(
+    '拉模型不碰配置（不会自动换型号）',
+    fetchHandler && !/store\.patch/.test(fetchHandler),
+  )
+  ok(
+    '界面上拉完也不改当前型号',
+    fetchUi && !/set\('model'/.test(fetchUi),
+  )
+  {
+    // 合并规则要真的成立：新型号接在后面，已知的顺序不动
+    const { mergeAudioModels } = require('../electron/tts.cjs')
+    const merged = mergeAudioModels(['a', 'b'], ['c', 'a'])
+    ok(
+      '新型号接在已知名单后面（换提供方时不会抢到第一个）',
+      merged.length === 3 && merged[0] === 'a' && merged[1] === 'b' && merged[2] === 'c',
+      merged.join('/'),
+    )
+  }
+
   // ---- 说明文字不许再被悄悄删掉 ----
   // M3E 改版那阵把各页的说明清了一轮（提交信息里就写着「清掉说明文字」），
   // 结果「音色设计 / 音色选择」这两个功能在界面上没头没尾，用户看不懂了。

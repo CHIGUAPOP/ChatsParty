@@ -57,6 +57,10 @@ export default function VoicePage({ config, patch, notify }: Props) {
   const [providers, setProviders] = React.useState<Record<string, any>>({})
   /** 提供方名单没送到时的说明（空着就是一切正常） */
   const [listError, setListError] = React.useState('')
+  /** 正在拉音频型号 */
+  const [fetchingModels, setFetchingModels] = React.useState(false)
+  /** 这次拉到的新型号：下拉里标个「新」，但绝不自动切过去 */
+  const [newModels, setNewModels] = React.useState<string[]>([])
   const [testing, setTesting] = React.useState(false)
   const [state, setState] = React.useState('')
   const [liveVoices, setLiveVoices] = React.useState<any[]>([])
@@ -90,6 +94,41 @@ export default function VoicePage({ config, patch, notify }: Props) {
       setListError('提供方名单没送到（' + String(e?.message || e) + '），先用内置的顶着。重启一下软件就好。')
     }
   }, [])
+
+  /**
+   * 手动拉一次音频型号。
+   *
+   * 型号是唯一没法写死的东西 —— 各家随时上新，所以给个按钮让用户自己去问。
+   * 拉到的只并进上面的下拉，**不碰**当前用的型号：换不换由用户自己选。
+   */
+  const fetchAudioModels = async () => {
+    setFetchingModels(true)
+    try {
+      const r = await api.tts.fetchModels()
+      if (!r.ok) {
+        notify(r.message || '没拉到型号清单', true)
+        return
+      }
+      // 并进本地这份名单，下拉立刻就能选
+      setProviders((prev) => {
+        const p = prev[r.provider]
+        if (!p) return prev
+        const known = p.models || []
+        const models = [...known, ...(r.models || []).filter((m: string) => !known.includes(m))]
+        return { ...prev, [r.provider]: { ...p, models } }
+      })
+      setNewModels(r.added || [])
+      if ((r.added || []).length) {
+        notify(`拉到 ${r.added.length} 个新型号：${r.added.join('、')}。当前还在用「${t.model}」，想换自己点上面的下拉`)
+      } else {
+        notify(r.message || '拉到了，没有新的音频型号')
+      }
+    } catch (e: any) {
+      notify(String(e?.message || e), true)
+    } finally {
+      setFetchingModels(false)
+    }
+  }
 
   React.useEffect(() => {
     loadProviders()
@@ -360,7 +399,10 @@ export default function VoicePage({ config, patch, notify }: Props) {
                   label="模型"
                   value={t.model}
                   onChange={(v) => set('model', v)}
-                  options={(preset?.models || []).map((m: string) => ({ value: m, label: m }))}
+                  options={(preset?.models || []).map((m: string) => ({
+                    value: m,
+                    label: newModels.includes(m) ? m + '（新）' : m,
+                  }))}
                 />
               ))}
             {showFormat && (
@@ -371,6 +413,24 @@ export default function VoicePage({ config, patch, notify }: Props) {
                 options={(preset?.formats || []).map((f: string) => ({ value: f, label: f }))}
               />
             )}
+          </div>
+        )}
+
+        {/* 拉一次最新的音频型号：手动点，不自动换 */}
+        {preset?.canListModels === true && (
+          <div className="row" style={{ marginTop: 8, gap: 8, alignItems: 'center' }}>
+            <Button
+              variant="text"
+              small
+              icon="refresh"
+              onClick={fetchAudioModels}
+              disabled={fetchingModels}
+            >
+              {fetchingModels ? '读取中…' : '获取音频模型'}
+            </Button>
+            <span className="row__hint">
+              问一次 {preset?.name} 的接口，把最新的音频型号取回来。取到的只加进上面的下拉，不会自动换掉你现在用的。
+            </span>
           </div>
         )}
 

@@ -19,6 +19,8 @@ export interface TtsProviderFallback {
   baseUrl: string
   /** 要不要 API Key。不写就是「要」（跟主进程一个规矩） */
   needsKey?: boolean
+  /** 官方开了 /models 接口的，才能问平台要最新的音频型号 */
+  canListModels?: boolean
   supportsStylePrompt?: boolean
   consoleUrl?: string
   models: string[]
@@ -61,6 +63,7 @@ export const FALLBACK_PROVIDERS: Record<string, TtsProviderFallback> = {
     protocol: 'chat-completions',
     baseUrl: 'https://api.xiaomimimo.com/v1',
     needsKey: true,
+    canListModels: true,
     consoleUrl: 'https://platform.xiaomimimo.com',
     models: ['mimo-v2.5-tts', 'mimo-v2.5-tts-voicedesign', 'mimo-v2.5-tts-voiceclone'],
     voices: [
@@ -78,6 +81,7 @@ export const FALLBACK_PROVIDERS: Record<string, TtsProviderFallback> = {
     protocol: 'audio-speech',
     baseUrl: 'https://api.openai.com/v1',
     needsKey: true,
+    canListModels: true,
     consoleUrl: 'https://platform.openai.com/api-keys',
     models: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
     voices: ['alloy', 'ash', 'sage', 'shimmer', 'echo', 'nova'].map((id) => ({ id, label: id })),

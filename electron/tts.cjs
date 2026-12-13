@@ -89,6 +89,8 @@ const PROVIDERS = {
     needsKey: true,
     /** 去哪申请 Key。新手引导要给出这条路，别让人自己去搜 */
     consoleUrl: 'https://platform.xiaomimimo.com',
+    /** 官方开了 /models 接口，能拉最新的音频型号 */
+    canListModels: true,
     models: ['mimo-v2.5-tts', 'mimo-v2.5-tts-voicedesign', 'mimo-v2.5-tts-voiceclone'],
     voices: [
       { id: 'mimo_default', label: 'MiMo-默认' },
@@ -119,6 +121,8 @@ const PROVIDERS = {
     baseUrl: 'https://api.openai.com/v1',
     needsKey: true,
     consoleUrl: 'https://platform.openai.com/api-keys',
+    /** 官方开了 /models 接口，能拉最新的音频型号 */
+    canListModels: true,
     models: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
     voices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((v) => ({
       id: v,
@@ -642,11 +646,105 @@ async function listVoices(provider, { force } = {}) {
   return null
 }
 
+/**
+ * 问平台要一份「音频模型」清单。
+ *
+ * 模型名是唯一没法写死的东西 —— 各家随时上新，写死一份只会过期。
+ * （文本大模型那边早就是同一套做法，见 llm.cjs 的 listModels。）
+ *
+ * 只取音频相关的：模型接口会把聊天、图像、向量模型也一并列出来，
+ * 那些都不是 TTS，混进「模型」下拉只会让人选到根本念不出来的型号。
+ */
+const AUDIO_MODEL = /tts|audio|speech|voice/i
+
+async function listAudioModels(cfg) {
+  const t = cfg?.tts || {}
+  const id = String(t.provider || '')
+  const p = PROVIDERS[id]
+  const out = { ok: false, provider: id, label: p?.name || id, models: [], added: [], status: 0, message: '' }
+  if (!p) {
+    out.message = '先在上面选一个提供方'
+    return out
+  }
+  if (id === 'edge' || id === 'system') {
+    out.message = '这两个是本地引擎，没有模型列表'
+    return out
+  }
+  if (id === 'fish') {
+    // Fish 的模型名写在请求头里，官方没开 /models 接口
+    out.message = 'Fish 官方没开模型列表接口，型号得照文档填'
+    return out
+  }
+  const base = normalizeBase(t.baseUrl) || p.baseUrl
+  const key = normalizeKey(t.apiKey)
+  if (!base) {
+    out.message = '还没有接口地址'
+    return out
+  }
+  if (!key) {
+    out.message = `还没填 ${p.name} 的 API Key`
+    return out
+  }
+  let res
+  try {
+    res = await httpJson(`${base}/models`, {
+      headers: { Authorization: `Bearer ${key}`, 'api-key': key, Accept: 'application/json' },
+      timeoutMs: 15000,
+      mode: resolveMode(id, cfg),
+    })
+  } catch (e) {
+    out.message = e.message || String(e)
+    return out
+  }
+  out.status = res.status
+  if (!res.ok) {
+    out.message = describeHttpError(res.status, res.text, {
+      label: p.name,
+      keySummary: keySummary(key),
+      hint: '有些中转不开放 /models，这时在模型那一栏手动填型号就行。',
+    })
+    return out
+  }
+  const raw = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : []
+  const ids = [...new Set(raw.map((x) => String((typeof x === 'string' ? x : x?.id) || '')).filter(Boolean))]
+  if (!ids.length) {
+    out.message = '平台返回了空的模型列表'
+    return out
+  }
+  const audio = ids.filter((m) => AUDIO_MODEL.test(m))
+  const known = p.models || []
+  const added = audio.filter((m) => !known.includes(m))
+  out.added = added
+  out.models = mergeAudioModels(known, added)
+  out.ok = true
+  out.message = added.length
+    ? `拉到 ${ids.length} 个型号，其中 ${added.length} 个是新的音频模型：${added.join('、')}`
+    : audio.length
+      ? `拉到 ${ids.length} 个型号，其中 ${audio.length} 个音频模型都是已知的，没有新的`
+      : `接口返回了 ${ids.length} 个型号，但没一个像音频模型（名字里带 tts / audio / speech / voice）`
+  return out
+}
+
+/**
+ * 把新型号并进已知名单。
+ *
+ * 规矩只有一条：**新的接在后面**，已知的顺序不动。
+ * 因为换提供方时取的是 models[0] —— 新的抢到第一位就等于替用户换了模型，
+ * 这种事不能替他做（用户点「获取音频模型」只是「让我看看有哪些」）。
+ */
+function mergeAudioModels(known = [], fetched = []) {
+  const base = Array.isArray(known) ? known : []
+  const extra = (Array.isArray(fetched) ? fetched : []).filter((m) => !base.includes(m))
+  return [...base, ...extra]
+}
+
 module.exports = {
   PROVIDERS,
   synthesize,
   normalizeBase,
   listVoices,
+  listAudioModels,
+  mergeAudioModels,
   probeFish,
   synthFish,
   FISH_MODELS,

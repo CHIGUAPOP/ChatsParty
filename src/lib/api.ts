@@ -616,6 +616,16 @@ interface Bridge {
   }
   tts: {
     providers: () => Promise<Record<string, any>>
+    /** 手动拉一次该提供方的音频型号清单。拉到只加进下拉，不自动换 */
+    fetchModels: () => Promise<{
+      ok: boolean
+      provider: string
+      label: string
+      models: string[]
+      added: string[]
+      status?: number
+      message: string
+    }>
     voices: (provider: string, force?: boolean) => Promise<{ ok: boolean; voices?: any[]; message?: string }>
     /** 试听：text 留空念默认句；voice 给了就只换音色，别的照当前配置 */
     test: (payload?: { text?: string; voice?: string }) => Promise<{ base64: string; mime: string; latency: number }>

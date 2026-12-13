@@ -40,6 +40,8 @@ const api = {
   },
   tts: {
     providers: () => ipcRenderer.invoke('tts:providers'),
+    /** 手动拉一次该提供方的音频模型清单（只加进下拉，不自动换） */
+    fetchModels: () => ipcRenderer.invoke('tts:fetchModels'),
     voices: (provider, force) => ipcRenderer.invoke('tts:voices', provider, force),
     test: (payload) => ipcRenderer.invoke('tts:test', payload ?? null),
     speak: (text) => ipcRenderer.invoke('tts:speak', text),
