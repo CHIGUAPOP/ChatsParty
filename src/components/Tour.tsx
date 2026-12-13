@@ -206,6 +206,7 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
     let dead = false
     let tries = 0
     let scrolled = false
+    let lastScroll = 0
     const tick = () => {
       if (dead) return
       const s = stepRef.current
@@ -240,7 +241,28 @@ export default function Tour({ steps, page, goto, onFinish }: Props) {
         return
       }
       setMissing(false)
-      if (!scrolled) {
+      /**
+       * 把目标留在可视区。
+       *
+       * 自己滚内容区，别用 scrollIntoView —— 它会把祖先容器一起滚，目标反倒落到
+       * 屏幕外（实测目标跑到 y=-56，用户只看见一个指不到东西的气泡）。
+       *
+       * 而且不能只滚一次：滚完之后页面还会动（配置回显、别的控件抢焦点都会挪内容），
+       * 那一下滚动就被抵消了。所以每次都查一下目标是不是整个滚出去了，是就滚回来。
+       */
+      const box = el.closest('.content') as HTMLElement | null
+      if (box) {
+        const br = box.getBoundingClientRect()
+        const outside = raw.bottom <= br.top + 4 || raw.top >= br.bottom - 4
+        if (!scrolled || (outside && Date.now() - lastScroll > 700)) {
+          scrolled = true
+          lastScroll = Date.now()
+          const want = box.scrollTop + (raw.top - br.top) - (br.height - raw.height) / 2
+          if (Math.abs(want - box.scrollTop) > 2) {
+            box.scrollTo({ top: Math.max(0, want), behavior: 'smooth' })
+          }
+        }
+      } else if (!scrolled) {
         scrolled = true
         el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       }

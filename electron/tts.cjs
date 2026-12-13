@@ -104,11 +104,12 @@ const PROVIDERS = {
     formats: ['wav', 'mp3', 'pcm16'],
     note: '限时免费。合成文本必须放在 assistant 消息，风格指令放 user 消息。',
     guide: [
-      '去 platform.xiaomimimo.com 注册并生成 API Key，整段粘贴到「API Key」（限时免费）。',
-      'Base URL 已经填好，不用改。',
-      '模型选 mimo-v2.5-tts；带 voicedesign / voiceclone 的那两个是「设计音色 / 复刻音色」用的。',
-      '语气在「语速与语气」里写风格指令，会作为 user 消息一起发给模型。',
-      '报错：401 / 403 是 Key 不对或没权限；402 / 429 是额度用完或被限流。',
+      '第一步：去 platform.xiaomimimo.com 注册，生成一个 API Key，复制下来。',
+      '第二步：把密钥整段粘进下面的「API Key」框（限时免费，额度用完再换一家）。',
+      '「Base URL」已经填好了，不用改。',
+      '「模型」选 mimo-v2.5-tts；另外两个是「设计音色 / 复刻音色」用的，先别管。',
+      '想换语气：在「语速与语气」里写一句风格说明，它会一起发给模型。',
+      '出错了：401 / 403 是密钥不对或没权限，402 / 429 是额度用完了或者被限流。',
     ],
   },
   openai: {

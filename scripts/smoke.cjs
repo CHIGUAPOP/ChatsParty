@@ -646,12 +646,17 @@ function checkOnboardingUpdateStyle() {
       !/data-nav=/.test(onbSrc),
   )
   ok(
-    '配置自己配：没密钥就切到云端嗓子，并把播报开关打开',
-    /apply: applyCloudProvider/.test(onbSrc) &&
+    '配置自己配：换成模型级的提供方，并把播报开关打开',
+    /apply: applyModelProvider/.test(onbSrc) &&
       /apply: applyEnableTts/.test(onbSrc) &&
       /enabled: true/.test(onbSrc) &&
       /providerPatch/.test(onbSrc),
   )
+  ok(
+    '不给机器味的声音：Edge 朗读只当「不用配置但机器味」的对照，不推它',
+    /机器味/.test(onbSrc) && !/applyEdge/.test(onbSrc),
+  )
+  ok('密钥那一栏也有气泡钩子', /tour="apikey"/.test(voicePageSrc))
   ok(
     '要动手的只剩一处：点一下试听（其余教程替你做）',
     /done: \{ click: true \}/.test(onbSrc),
@@ -690,6 +695,7 @@ function checkOnboardingUpdateStyle() {
     '页面上的控件带气泡钩子',
     /tour="provider"/.test(voicePageSrc) &&
       /tour="audition"/.test(voicePageSrc) &&
+      /tour="apikey"/.test(voicePageSrc) &&
       /tour="room"/.test(connectPageSrc) &&
       /data-tour="overlay-url"/.test(overlayPageSrc) &&
       /float-\$\{p\.id\}/.test(floatPageSrc),

@@ -763,6 +763,15 @@ export function Select({
   tour?: string
 }) {
   const id = React.useId()
+  /**
+   * 选项是异步到的 —— 提供方、模型、音色都得问主进程要。
+   *
+   * m3e 下拉在选项还没到的时候收下 value，就再也匹配不上任何一项：框里空着，
+   * 配置里明明有值。所以选项一变就让这个下拉重来一遍，值和选项一起到位。
+   * （只给个空数组当 key 不够：选项从 0 变成 6 时长度变了，但要防的是
+   *  「值先到、选项后到」那一下。）
+   */
+  const optionKey = `${options.length}:${options[0]?.value || ''}`
   return (
     // exposed dropdown：容器和文本框同一套形状，尾部多一颗箭头图标 ——
     // 早先是原生 <select> 去掉外观后什么都不补，和输入框第一眼分不清。
@@ -772,7 +781,7 @@ export function Select({
       </label>
       {hint && <span slot="hint">{hint}</span>}
       {/* m3e 的 value 类型带多选（string[]）和 null，单选时取字符串即可 */}
-      <M3eSelect id={id} value={value} onChange={(e) => onChange(String((e.target as M3eSelectElement).value ?? ''))}>
+      <M3eSelect key={optionKey} id={id} value={value} onChange={(e) => onChange(String((e.target as M3eSelectElement).value ?? ''))}>
         {options.map((o) => (
           <M3eOption key={o.value} value={o.value}>
             {o.label}

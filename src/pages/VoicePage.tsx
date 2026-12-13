@@ -301,6 +301,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
           <div className="grid" style={{ marginTop: 12 }}>
             <TextField label="Base URL" value={t.baseUrl} onChange={(v) => set('baseUrl', v)} mono />
             <TextField
+              tour="apikey"
               label="API Key"
               value={t.apiKey}
               onChange={(v) => set('apiKey', v)}

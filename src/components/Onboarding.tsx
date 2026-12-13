@@ -9,15 +9,13 @@ import Tour, { TourStep } from './Tour'
  * 目的很窄：让第一次打开的人**在五分钟内听到第一句弹幕**，
  * 而不是先对着八个设置页发呆。
  *
- * 三条规矩：
+ * 四条规矩：
  *  1. 页面自己切 —— 不用让人去侧边栏里翻入口。
- *  2. 配置自己配 —— 没密钥就顺手切到 Edge 朗读（云端嗓子）并把播报开关打开；
- *     走完这一遍，弹幕就能念了。指了一路却什么都没配，不算带着走了一遍。
- *  3. 只让人做真正非他不可的：填直播间号、点一下试听。
- *
- * 文案一条规矩：**说人话**。
- * 第一次打开的人不知道「云端嗓子」「申请 Key」「配好能用的平台」是什么，
- * 每一句都要指着他眼前这个控件说，而不是讲配置体系。
+ *  2. 配置自己配 —— 换成一个模型级的提供方（小米 MiMo），并把播报开关打开。
+ *  3. **别给机器味的声音** —— Edge 朗读虽然一点配置都不用，但那是合成器的直声，
+ *     不是人声模型。要真好听就得配一个 TTS 模型，教程带着把密钥也配上。
+ *  4. 文案说人话 —— 第一次打开的人不知道「申请 Key」「配好能用的平台」是什么，
+ *     每一句都要指着他眼前这个控件说。
  *
  * 走完 / 跳过都记成「看过了」，下次不自动弹；关于页还能手动重开。
  */
@@ -34,17 +32,15 @@ interface Props {
 }
 
 /**
- * 现在这套配置能不能直接念出声。
+ * 现在这套是不是「模型 + 密钥」都能用。
  *
- * 免密钥的（Edge 朗读 / 系统语音）当然行；填了 Key 的平台也行；
- * 自定义的要地址和 Key 都填了才算。
+ * Edge 朗读和系统语音不算 —— 它们不配也能出声，但那是合成器的直声，机器味。
+ * 自定义的（本地 CosyVoice 之类）只要填了地址就算，密钥可以没有。
  */
-function usableNow(t: any) {
+function hasModelKey(t: any) {
   if (!t) return false
-  if (t.provider === 'edge' || t.provider === 'system') return true
-  if (t.provider === 'custom') {
-    return Boolean(String(t.baseUrl || '').trim() && String(t.apiKey || '').trim())
-  }
+  if (t.provider === 'edge' || t.provider === 'system') return false
+  if (t.provider === 'custom') return Boolean(String(t.baseUrl || '').trim())
   return Boolean(String(t.apiKey || '').trim())
 }
 
@@ -54,13 +50,20 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
   cfgRef.current = config
 
   /**
-   * 教程会不会改用户的提供方 —— **只定一次**。
+   * 教程打不打算动用户的提供方 —— **只定一次**。
    *
-   * 定完就不能再变：改了配置之后再看一次，就会得出「它自己就是 Edge，不用改」，
+   * 定完就不能再变：改了配置之后再看一次，就会得出「它自己就是模型，不用改」，
    * 于是刚换好的那一栏，配的文案就翻成「我没动它」。
    */
-  const willSwitch = React.useRef<boolean | null>(null)
-  if (willSwitch.current === null) willSwitch.current = !usableNow(config.tts)
+  const plan = React.useRef<{ keep: boolean; wasFree: boolean } | null>(null)
+  if (plan.current === null) {
+    const t = config.tts
+    const keep = hasModelKey(t)
+    plan.current = {
+      keep,
+      wasFree: !keep && (t?.provider === 'edge' || t?.provider === 'system'),
+    }
+  }
 
   /** 走完 / 全部跳过：都记成「看过了」，下次不自动弹 */
   const finish = React.useCallback(async () => {
@@ -72,20 +75,18 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
   }, [patch, onDone])
 
   /**
-   * 教程替你把提供方配好。
+   * 教程替你把提供方换成模型级的（默认小米 MiMo，账号有免费额度）。
    *
-   * 现在这套念不出声（要 Key 却没有 Key）就换成 Edge 朗读 ——
-   * 微软的云端嗓子，不用注册账号、不用填密钥，选完就能念。
-   * 已经能念的就不动：用户自己配好的东西不该被教程抢走。
+   * 已经是「模型 + 密钥」的就别动：用户自己配好的东西不该被教程抢走。
    */
-  const applyCloudProvider = React.useCallback(async () => {
+  const applyModelProvider = React.useCallback(async () => {
     const t = (cfgRef.current.tts || {}) as any
-    if (usableNow(t) || t.provider === 'edge') return
+    if (hasModelKey(t)) return
     const presets = (await api.tts.providers().catch(() => ({}))) as Record<string, any>
-    const edge = presets.edge
-    if (!edge) return
+    const mimo = presets.mimo
+    if (!mimo) return
     await patch({
-      tts: providerPatch(edge, { baseUrl: t.baseUrl, model: t.model, voice: t.voice, format: t.format }),
+      tts: providerPatch(mimo, { baseUrl: t.baseUrl, model: t.model, voice: t.voice, format: t.format }),
     })
   }, [patch])
 
@@ -103,11 +104,11 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
         title: '带你把设置走一遍',
         text: (
           <>
-            接下来这几步，页面和设置都会自动弄好，你跟着看就行 ——
+            接下来这几步，页面和设置都会自动弄好，你跟着看就行。
             <br />
-            走完这一遍，弹幕来了就会自动念出来。需要你自己动手的地方，会用气泡指给你。
+            我会带你把一个 TTS 模型配上 —— 走完这一遍，弹幕就用这个模型的声音念出来了。
             <br />
-            全程不挡你操作，随时能自己点。
+            需要你自己动手的地方，会用气泡指给你。全程不挡你操作。
           </>
         ),
         nextLabel: '开始',
@@ -146,23 +147,30 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
         id: 'provider',
         goto: 'voice',
         target: '[data-tour="provider"]',
-        title: willSwitch.current ? '朗读方式已经给你选好了' : '你现在这套就能直接念',
-        text: willSwitch.current ? (
+        title: plan.current?.keep ? '你现在用的就是模型' : '换成模型级的朗读',
+        text: plan.current?.keep ? (
           <>
-            这个框已经帮你改成「Edge 朗读」了：微软的云端嗓子，不用注册账号、不用填密钥，
-            选完就能念。
-            <br />
-            下面「音色」里有三百多种声音，随便挑。
-          </>
-        ) : (
-          <>
-            你现在这套已经能念了，所以没动它。
+            你已经配好一个能用的模型了，所以没动它。
             <br />
             想换别的，点这个框自己选就行。
           </>
+        ) : plan.current?.wasFree ? (
+          <>
+            「Edge 朗读」虽然一点配置都不用，但那是合成器的直声 —— 机器味。
+            <br />
+            这个框已经给你换成「小米 MiMo」了：小米的大模型，账号有免费额度，
+            <br />
+            声音自然得多。接下来带你把密钥配上。
+          </>
+        ) : (
+          <>
+            这个框已经给你选了「小米 MiMo」：小米的大模型，账号有免费额度。
+            <br />
+            接下来带你把密钥配上，配完就能出声。
+          </>
         ),
         nextLabel: '下一步',
-        apply: applyCloudProvider,
+        apply: applyModelProvider,
       },
       {
         id: 'guide',
@@ -170,12 +178,41 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
         title: '这一块写着怎么用',
         text: (
           <>
-            你选了哪一家，这里就写哪一家的用法：要不要填密钥、密钥去哪弄、
+            你选了哪一家，这里就写哪一家的用法：密钥去哪拿、模型选哪个、报错了怎么看。
             <br />
-            填错了会怎么报错，都在这儿。
+            右上角那个「去申请 Key」直接打开它的开发者页面。
           </>
         ),
         nextLabel: '下一步',
+      },
+      {
+        id: 'apikey',
+        target: '[data-tour="apikey"]',
+        title: plan.current?.keep ? '密钥你已经填好了' : '把密钥粘进来',
+        text: plan.current?.keep ? (
+          <>
+            你已经有能用的密钥了，这里不用再动。
+            <br />
+            想换一把，点这个框重新粘就行。
+          </>
+        ) : (
+          <>
+            在上面的开发者页面拿到密钥后，整段粘进这个框（Ctrl+V）。
+            <br />
+            粘好这一步就自动过去了 —— 有了它，弹幕才会出声。
+          </>
+        ),
+        nextLabel: '下一步',
+        waitHint: plan.current?.keep ? undefined : '粘好密钥这一步就自动过去；还没拿到就点「跳过这一步」',
+        done: plan.current?.keep
+          ? undefined
+          : {
+              until: (snap) => {
+                const now = String(cfgRef.current.tts?.apiKey || '').trim()
+                if (!('key' in snap)) snap.key = now
+                return now.length > 0 && now !== snap.key
+              },
+            },
       },
       {
         id: 'audition',
@@ -252,17 +289,19 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
         title: '走完了',
         text: (
           <>
-            现在语音是开着的，弹幕来了会自动念出来。
+            语音开关开着，弹幕来了会用这个模型的声音念。
+            <br />
+            密钥还没填的话，去 platform.xiaomimimo.com 注册拿一个，
+            <br />
+            粘到朗读页的「API Key」框里就能出声。
             <br />
             剩下的自己在各个页面里看：外观、OBS 的其它挂法、每个浮窗的透明度和字号。
-            <br />
-            想再看一遍，从左上角图标进「关于」页点「重新打开」。
           </>
         ),
         nextLabel: '开始使用',
       },
     ],
-    [loginInfo.isLogin, applyCloudProvider, applyEnableTts],
+    [loginInfo.isLogin, applyModelProvider, applyEnableTts],
   )
 
   return <Tour steps={steps} page={page} goto={goto} onFinish={finish} />
