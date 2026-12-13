@@ -1,6 +1,7 @@
 import React from 'react'
 import { AppConfig, LoginInfo, api } from '../lib/api'
 import { providerPatch } from '../lib/tts-preset'
+import { providersOrFallback } from '../lib/tts-providers'
 import Tour, { TourStep } from './Tour'
 
 /**
@@ -82,7 +83,9 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
   const applyModelProvider = React.useCallback(async () => {
     const t = (cfgRef.current.tts || {}) as any
     if (hasModelKey(t)) return
-    const presets = (await api.tts.providers().catch(() => ({}))) as Record<string, any>
+    // 名单读不到就用内置的顶着：教程照样能把提供方换好，别卡在这一步
+    const list = await api.tts.providers().catch(() => null)
+    const { providers: presets } = providersOrFallback(list)
     const mimo = presets.mimo
     if (!mimo) return
     await patch({

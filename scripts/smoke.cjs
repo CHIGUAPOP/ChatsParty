@@ -596,6 +596,52 @@ function checkKeyless() {
   ok('回退提示按原因去重（冷却配 0 也不刷屏）', /ttsFallback\.reason !== reason/.test(mainSrc))
 }
 
+/**
+ * 提供方名单的兜底。
+ *
+ * 名单是主进程给的。万一这条 IPC 掉了（老主进程、通道没注册），名单就是空的，
+ * 「提供方」下拉会变成一只点不开的空壳 —— 用户看着像软件坏了，其实只是名单没送到。
+ * 所以渲染层得自带一份兜底名单，而且两份不能走散。
+ */
+function checkProviderListFallback() {
+  console.log('\n[25b] 提供方名单兜底（名单读不到时别变成点不开的空框）')
+  const root = path.join(__dirname, '..')
+  const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8')
+  const ttsSrc = read('electron', 'tts.cjs')
+  const fbSrc = read('src', 'lib', 'tts-providers.ts')
+  const voiceSrc = read('src', 'pages', 'VoicePage.tsx')
+  const onbSrc = read('src', 'components', 'Onboarding.tsx')
+  const uiSrc = read('src', 'components', 'ui.tsx')
+
+  /** 取某个对象的字面量正文 */
+  const block = (src, start) => {
+    const i = src.indexOf(start)
+    if (i < 0) return ''
+    const j = src.indexOf('\n}\n', i)
+    return src.slice(i, j < 0 ? src.length : j)
+  }
+  const ids = (src) => (src.match(/^  ([a-z][a-z0-9]*): \{/gm) || []).map((m) => m.slice(2).split(':')[0])
+  const mainIds = ids(block(ttsSrc, 'const PROVIDERS = {'))
+  const fbIds = ids(block(fbSrc, 'export const FALLBACK_PROVIDERS'))
+
+  ok('主进程有提供方名单', mainIds.length >= 5, mainIds.join('/'))
+  ok(
+    '兜底名单跟主进程对得上（只改一边的话这里会叫）',
+    mainIds.length > 0 && fbIds.length === mainIds.length && fbIds.every((v, i) => v === mainIds[i]),
+    mainIds.join('/') + ' vs ' + fbIds.join('/'),
+  )
+  ok(
+    '名单读不到就用兜底的（不能默默变成一个点不开的空框）',
+    /providersOrFallback/.test(voiceSrc) && /catch \(e: any\)/.test(voiceSrc) && /setListError/.test(voiceSrc),
+  )
+  ok('兜底的时候要把原因摆出来', /listError/.test(voiceSrc) && /没读到提供方名单/.test(voiceSrc))
+  ok('教程换提供方也用兜底（名单读不到时教程照样能走完）', /providersOrFallback/.test(onbSrc))
+  ok(
+    '一项都没有的下拉给个占位（空壳点不动，用户会以为软件坏了）',
+    /（没有可选项）/.test(uiSrc) && /disabled=\{options\.length === 0\}/.test(uiSrc),
+  )
+}
+
 function checkOnboardingUpdateStyle() {
   console.log('\n[25] 新手引导 / 检查更新 / M3E 设计系统')
   const root = path.join(__dirname, '..')
@@ -1325,6 +1371,8 @@ async function testVoices() {
   checkKeyless()
 
   checkOnboardingUpdateStyle()
+
+  checkProviderListFallback()
 
   console.log('\n[21] 密钥形态诊断')
   testKeyShape()

@@ -14,6 +14,7 @@ import {
   useLiveSave } from '../components/ui'
 import { ToneTableEditor } from '../components/ToneTable'
 import { providerPatch } from '../lib/tts-preset'
+import { providersOrFallback } from '../lib/tts-providers'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -54,6 +55,8 @@ function parseHz(v: string) {
 export default function VoicePage({ config, patch, notify }: Props) {
   const t = config.tts
   const [providers, setProviders] = React.useState<Record<string, any>>({})
+  /** 提供方名单没送到时的说明（空着就是一切正常） */
+  const [listError, setListError] = React.useState('')
   const [testing, setTesting] = React.useState(false)
   const [state, setState] = React.useState('')
   const [liveVoices, setLiveVoices] = React.useState<any[]>([])
@@ -68,12 +71,32 @@ export default function VoicePage({ config, patch, notify }: Props) {
     }
   }, [])
 
+  /**
+   * 要提供方名单。
+   *
+   * 以前是 .then(setProviders) 就完了 —— 名单没送到（老主进程、通道没注册）的时候，
+   * 报错被吞掉，名单永远是空的，页面上那个「提供方」下拉就成了一只点不开的空壳，
+   * 用户看着像软件坏了。所以这里：拿不到就用内置名单顶上，并把原因摆出来。
+   */
+  const loadProviders = React.useCallback(async () => {
+    try {
+      const list = await api.tts.providers()
+      const r = providersOrFallback(list)
+      setProviders(r.providers)
+      setListError(r.degraded ? '没读到提供方名单，先用内置的顶着。重启一下软件就好。' : '')
+    } catch (e: any) {
+      const r = providersOrFallback(null)
+      setProviders(r.providers)
+      setListError('提供方名单没送到（' + String(e?.message || e) + '），先用内置的顶着。重启一下软件就好。')
+    }
+  }, [])
+
   React.useEffect(() => {
-    api.tts.providers().then(setProviders)
+    loadProviders()
     refreshCache()
     const off = api.tts.onState((s) => setState(s.state === 'idle' ? '' : s.state))
     return off
-  }, [refreshCache])
+  }, [refreshCache, loadProviders])
 
   const preset = providers[t.provider] || null
 
@@ -277,6 +300,16 @@ export default function VoicePage({ config, patch, notify }: Props) {
             />
           )}
         </div>
+
+        {/* 名单没送到时的说明：不能默默变成一个点不开的空框 */}
+        {listError && (
+          <div className="tip tip--warn" style={{ marginTop: 12 }}>
+            {listError}
+            <Button variant="text" small icon="refresh" onClick={() => loadProviders()}>
+              再读一次
+            </Button>
+          </div>
+        )}
 
         {/* 怎么用：跟着选中的提供方换 */}
         {guide.length > 0 && (

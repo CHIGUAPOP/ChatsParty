@@ -763,15 +763,56 @@ export function Select({
   tour?: string
 }) {
   const id = React.useId()
+  const ref = React.useRef<M3eSelectElement | null>(null)
+  const [bump, setBump] = React.useState(0)
+  const bumped = React.useRef('')
+
   /**
-   * 选项是异步到的 —— 提供方、模型、音色都得问主进程要。
+   * m3e 下拉有两个坑，都出在「自定义元素升级有先后」上：
    *
-   * m3e 下拉在选项还没到的时候收下 value，就再也匹配不上任何一项：框里空着，
-   * 配置里明明有值。所以选项一变就让这个下拉重来一遍，值和选项一起到位。
-   * （只给个空数组当 key 不够：选项从 0 变成 6 时长度变了，但要防的是
-   *  「值先到、选项后到」那一下。）
+   *  1. 它按 instanceof 收选项。选项刚插进 DOM、还没升级成 m3e-option 时，
+   *     它一个都收不到 —— 菜单是空的（点不动），框里也是空的。
+   *  2. value 是「先存着、选项齐了再应用」。选项没齐时给的值会被忘掉。
+   *
+   * 所以等选项都升级好了，替它再收一遍（重建选项会触发它的监听），再把值给一次。
+   *
+   * 注意：**不要**用 key 重建整个下拉 —— 重建出来的下拉又会撞上同一个坑，
+   * 而且用户正开着的菜单会被无声地关掉。
    */
-  const optionKey = `${options.length}:${options[0]?.value || ''}`
+  React.useEffect(() => {
+    const el = ref.current
+    if (!el || options.length === 0) return
+    let dead = false
+    const stamp = `${options.length}:${value}`
+    const apply = () => {
+      if (dead) return
+      const opts = Array.from(el.querySelectorAll('m3e-option')) as any[]
+      const ready = opts.map((o) => o.valueReady).filter((p) => p && typeof p.then === 'function')
+      const go = () => {
+        if (dead) return
+        // 一个选项都没收到：让 React 重建一遍选项，它就会重新收一次
+        if (!el.options || el.options.length === 0) {
+          if (bumped.current !== stamp) {
+            bumped.current = stamp
+            setBump((n) => n + 1)
+          }
+          return
+        }
+        // 再给一次值：之前存下的那个可能没赶上选项
+        ;(el as any).value = value
+      }
+      if (ready.length) Promise.all(ready).then(go)
+      else go()
+    }
+    apply()
+    // 兜底：有些选项的 valueReady 迟迟不落地，过一会儿再补一次
+    const timer = window.setTimeout(apply, 500)
+    return () => {
+      dead = true
+      window.clearTimeout(timer)
+    }
+  }, [value, options.length, bump])
+
   return (
     // exposed dropdown：容器和文本框同一套形状，尾部多一颗箭头图标 ——
     // 早先是原生 <select> 去掉外观后什么都不补，和输入框第一眼分不清。
@@ -781,12 +822,26 @@ export function Select({
       </label>
       {hint && <span slot="hint">{hint}</span>}
       {/* m3e 的 value 类型带多选（string[]）和 null，单选时取字符串即可 */}
-      <M3eSelect key={optionKey} id={id} value={value} onChange={(e) => onChange(String((e.target as M3eSelectElement).value ?? ''))}>
-        {options.map((o) => (
-          <M3eOption key={o.value} value={o.value}>
-            {o.label}
+      <M3eSelect
+        ref={ref}
+        id={id}
+        value={value}
+        disabled={options.length === 0}
+        onChange={(e) => onChange(String((e.target as M3eSelectElement).value ?? ''))}
+      >
+        {options.length === 0 ? (
+          // 一项都没有时给个占位：空壳下拉框点不动，用户会以为软件坏了。
+          // 摆一句「没有可选项」至少看得懂发生了什么。
+          <M3eOption key={`empty#${bump}`} value="" disabled>
+            （没有可选项）
           </M3eOption>
-        ))}
+        ) : (
+          options.map((o) => (
+            <M3eOption key={`${o.value}#${bump}`} value={o.value}>
+              {o.label}
+            </M3eOption>
+          ))
+        )}
       </M3eSelect>
     </M3eField>
   )
