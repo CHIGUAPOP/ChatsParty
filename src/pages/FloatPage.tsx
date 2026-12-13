@@ -114,7 +114,7 @@ export default function FloatPage({ config, patch, notify }: Props) {
       <Collapsible
         icon="palette"
         title="每个浮窗的样子"
-       
+        desc="把弹幕页里的几块单独弹成桌面小窗：可以拖到副屏上，也可以压在游戏画面上面。"
       >
         {FLOAT_PANELS.map((p) => {
           const st = floats?.panels?.[p.id]

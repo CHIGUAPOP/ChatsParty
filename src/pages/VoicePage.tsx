@@ -272,8 +272,8 @@ export default function VoicePage({ config, patch, notify }: Props) {
     <div className="section page-cols">
       <SettingsGroup
         icon="voice" title="TTS 服务"
-        desc="免密钥就选「Edge 朗读」或「系统语音」"
-        help="不想申请 API Key 就选「Edge 朗读」或「系统语音」，都是填好即用。其他 OpenAI 兼容服务选「自定义」后自己填地址和模型。"
+        desc="选念弹幕用哪个引擎。声音（音色）在左边「音色」页配"
+        help="这一页只管「用哪个引擎念」—— 一次只用一个提供方。谁的声音、能不能现场设计音色、Fish / OpenAI 的密钥，都在左边「音色」页；MiMo 的密钥两边共用，就是下面这个框。不想申请密钥可以先用「Edge 朗读」或「系统语音」顶上。"
         actions={
           <Button variant="tonal" small onClick={() => audition()} disabled={testing} icon="play">
             {testing ? '合成中…' : '测试语音'}
@@ -397,6 +397,13 @@ export default function VoicePage({ config, patch, notify }: Props) {
           >
             试听这个音色
           </Button>
+        </div>
+
+        {/* 这是全局默认。观众自己的声音、MiMo 的音色设计，都去「音色」页 */}
+        <div className="tip" style={{ marginTop: 8 }}>
+          这是所有人共用的默认音色。要让不同观众用不同声音说话，去「音色」页注册：观众弹幕发
+          #音色列表 关键词 搜索、#绑定 序号 选定，也可以发 #设计 温柔的御姐音 现场造一个；
+          发 #删除音色 恢复默认。
         </div>
 
         <div className="grid" style={{ marginTop: 12 }}>

@@ -612,6 +612,8 @@ function checkProviderListFallback() {
   const voiceSrc = read('src', 'pages', 'VoicePage.tsx')
   const onbSrc = read('src', 'components', 'Onboarding.tsx')
   const uiSrc = read('src', 'components', 'ui.tsx')
+  const voicesSrc = read('src', 'pages', 'VoicesPage.tsx')
+  const overlaySrc = read('src', 'pages', 'OverlayPage.tsx')
 
   /** 取某个对象的字面量正文 */
   const block = (src, start) => {
@@ -636,6 +638,32 @@ function checkProviderListFallback() {
   )
   ok('兜底的时候要把原因摆出来', /listError/.test(voiceSrc) && /没读到提供方名单/.test(voiceSrc))
   ok('教程换提供方也用兜底（名单读不到时教程照样能走完）', /providersOrFallback/.test(onbSrc))
+
+  // ---- 说明文字不许再被悄悄删掉 ----
+  // M3E 改版那阵把各页的说明清了一轮（提交信息里就写着「清掉说明文字」），
+  // 结果「音色设计 / 音色选择」这两个功能在界面上没头没尾，用户看不懂了。
+  // 下面这几条把关键说明钉住：引擎和音色分两层、平台密钥为什么单列。
+  ok(
+    '朗读页说清「这一页管引擎，音色在音色页」',
+    /音色.*在左边/.test(voiceSrc) && /音色.*页/.test(voiceSrc),
+  )
+  ok(
+    '全局默认音色旁边讲清观众怎么自己挑（#音色列表 / #绑定 / #设计）',
+    /#音色列表/.test(voiceSrc) && /#绑定/.test(voiceSrc) && /#设计/.test(voiceSrc),
+  )
+  ok(
+    '音色页讲清 MiMo 的密钥跟朗读页共用，Fish / OpenAI 要单给',
+    /MiMo 的密钥不用在这里填/.test(voicesSrc) && /Fish Audio API Key/.test(voicesSrc),
+  )
+  ok(
+    '「音色设计」「音色选择」两个功能的说明还在',
+    /音色设计扩写/.test(voicesSrc) && /#设计 御姐音/.test(voicesSrc) &&
+      /#音色列表 关键词/.test(overlaySrc),
+  )
+  ok(
+    'M3E 改版留下的空行坑都填上了（没有「属性后面空一行」的 JSX）',
+    !/[\"}\]]\n[ \t]+\n[ \t]*>/.test(voiceSrc + overlaySrc + voicesSrc),
+  )
   ok(
     '一项都没有的下拉给个占位（空壳点不动，用户会以为软件坏了）',
     /（没有可选项）/.test(uiSrc) && /disabled=\{options\.length === 0\}/.test(uiSrc),

@@ -228,7 +228,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
 
       <SettingsGroup
         icon="desktop" title="大小"
-       
+        desc="整体缩放会把头像、间距、圆角连同文字一起放大或缩小；只想动字就单独调字体大小。OBS 画布不是 1920×1080 时先调这个。"
       >
         <Row label="界面大小" hint="左边对齐不变，整体等比例缩放">
           <div style={{ width: 220 }}>
@@ -354,7 +354,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
       <Collapsible icon="music" title="画面里还能放什么" desc="点歌面板、歌词、音色选择面板、在线观众">
         <SettingsGroup
           icon="music" title="点歌面板"
-         
+          desc="画面上常驻显示「正在播放」和接下来的待播列表。一首歌都没有时整块自动隐藏，不会在画面上留空框。"
         >
           <Row label="显示点歌面板">
             <Switch value={o.showMusic !== false} onChange={(v) => patch({ overlay: { showMusic: v } })} />
@@ -397,7 +397,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
 
         <SettingsGroup
           icon="layers" title="歌词"
-         
+          desc="当前这首歌的歌词会跟着播放进度滚动。纯音乐间奏没有歌词时这一块自动隐藏，不会在画面上留空白。"
         >
           <Row label="显示歌词">
             <Switch value={o.showLyric !== false} onChange={(v) => patch({ overlay: { showLyric: v } })} />
@@ -434,7 +434,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
 
         <SettingsGroup
           icon="voice" title="音色选择面板"
-         
+          desc="观众发「#音色列表 关键词」时，把候选连同信息摆到画面上供他挑；他再发「#绑定 2」，第 2 条就会被标出来。"
         >
           <Row label="显示选择面板">
             <Switch value={o.showVoicePick !== false} onChange={(v) => patch({ overlay: { showVoicePick: v } })} />
@@ -484,7 +484,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
         <SettingsGroup
           icon="users" title="在线观众（在线榜）"
           help="榜单 = B站「高能榜」+「在线用户」两份名单合并。挂着不动的纯潜水观众两边都不出现，所以它不等于观看人数。"
-         
+          desc="把观众榜常驻到画面上。榜单是两份合起来的：高能榜（在线且有过互动，有贡献值和名次）和在线用户（人在房间里就算，排名栏显示「-」）。合成之后仍然不等于观看人数 —— 挂着一直不动的纯潜水观众两边都不出现，榜上人数比实际观看人数少得多，别把它当在线人数用。"
         >
           <Row label="显示观众面板">
             <Switch value={o.showViewers !== false} onChange={(v) => patch({ overlay: { showViewers: v } })} />

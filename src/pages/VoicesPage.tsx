@@ -347,6 +347,7 @@ function DesignExpander({ config, patch, notify }: Props) {
   return (
     <SettingsGroup
       icon="palette" title="音色设计扩写（LLM）"
+      desc="观众发「#设计 御姐音」这种要求太糙，先让文本大模型按公式补全成一段结构化描述，再交给 MiMo 的音色设计模型。扩写失败会自动用原话兜底，不会卡住观众。"
       help="要求太糙时先让文本模型补全成结构化描述，再交给音色设计模型；扩写失败会用原话兜底"
       actions={
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -652,6 +653,7 @@ export default function VoicesPage({ config, patch, notify }: Props) {
     <div className="section page-cols">
       <SettingsGroup
         icon="search" title="搜索各平台的音色"
+        desc="实时去平台拉，不缓存名单。Fish（fish.audio）音色库里搜到的音色可以直接引用，不用先克隆 —— 它是按名字匹配的，搜不到时可以往后翻几页或换个更短的关键词。"
         help="实时去平台拉，不缓存名单。Fish 音色库里搜到的可以直接引用，不用先克隆；搜不到就翻页或换个短关键词"
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
@@ -709,7 +711,13 @@ export default function VoicesPage({ config, patch, notify }: Props) {
           </div>
         )}
 
-        <div className="grid" style={{ marginTop: 14 }}>
+        {/* 为什么这里又有密钥：MiMo 跟朗读页共用一个，这两家只管找音色，得单独给 */}
+        <div className="row__hint" style={{ marginTop: 14 }}>
+          MiMo 的密钥不用在这里填 —— 它跟朗读页那个「API Key」是同一把。
+          Fish / OpenAI 只负责搜音色、不负责念，所以要各给一份。
+        </div>
+
+        <div className="grid" style={{ marginTop: 8 }}>
           <KeyRow
             label="Fish Audio API Key"
             source="fish"

@@ -93,7 +93,7 @@ export default function AboutPage({ config, patch, notify }: Props) {
         <SettingsGroup
           icon="download"
           title="版本与更新"
-         
+          desc="只比对 GitHub 上最新的 Release 标签，确认有新版本后自己去下载页拿新的 exe。"
         >
           <Row label="当前版本">
             <span className="mono">v{info?.version || '—'}</span>
@@ -140,7 +140,7 @@ export default function AboutPage({ config, patch, notify }: Props) {
         <SettingsGroup
           icon="layers"
           title="新手引导"
-         
+          desc="第一次打开时会自动走一遍：B站登录、连直播间、配一个能出声的 TTS 模型、把播报开关打开。"
         >
           <Row label="重新看一遍引导" hint="跳过或走完都不改已有设置">
             <Button
