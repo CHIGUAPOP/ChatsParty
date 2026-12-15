@@ -223,6 +223,23 @@ export default function VoicePage({ config, patch, notify }: Props) {
 
   const set = (k: string, v: unknown) => patch({ tts: { [k]: v } })
 
+  /**
+   * Fish 的密钥只有一把 —— 就是「音色」页的 platformKeys.fish。
+   *
+   * 原来这个框读写的是 tts.apiKey，于是同一把 Fish 密钥要粘两遍，
+   * 而且两处可能对不上（改了一边，另一边还停在旧的）。
+   * 现在 Fish 时这个框跟音色页共用一个地方：填一次，两边都对。
+   *
+   * 只写 platformKeys.fish、不碰 tts.apiKey —— 后者那把是 MiMo 用的，
+   * 在这儿改 Fish 密钥不能把它冲掉，来回切提供方才不会互相污染。
+   */
+  const fishKey = String(config.platformKeys?.fish || '')
+  const apiKeyValue = t.provider === 'fish' ? fishKey || String(t.apiKey || '') : String(t.apiKey || '')
+  const setApiKey = (v: string) => {
+    if (t.provider === 'fish') patch({ platformKeys: { fish: v } })
+    else set('apiKey', v)
+  }
+
   /** 纯标点弹幕的语气词那组配置。整块是可选的，补丁只带改动的那个字段（store 是深合并） */
   const ij = {
     enabled: t.interjection?.enabled !== false,
@@ -375,8 +392,8 @@ export default function VoicePage({ config, patch, notify }: Props) {
             <TextField
               tour="apikey"
               label="API Key"
-              value={t.apiKey}
-              onChange={(v) => set('apiKey', v)}
+              value={apiKeyValue}
+              onChange={(v) => setApiKey(v)}
               type="password"
               mono
             />
@@ -501,7 +518,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         )}
 
-        {keyRequired && !t.apiKey && (
+        {keyRequired && !apiKeyValue && (
           <div className="tip tip--warn" style={{ marginTop: 12 }}>
             还没填 API Key，弹幕不会朗读。{keyHost ? `去 ${keyHost} 生成一个，` : ''}或改用 Edge 朗读 / 系统语音。
           </div>

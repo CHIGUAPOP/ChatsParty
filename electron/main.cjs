@@ -2589,9 +2589,11 @@ function ttsCfg(t) {
     provider: t.provider,
     protocol: t.protocol,
     baseUrl: cfg.platformBase?.[t.provider] || t.baseUrl,
-    // 语音页自己填的 Key 优先；没填的话补位用「音色」页里那把，
-    // 否则在那边保存的 Fish / OpenAI Key 对全局默认播报完全不起作用
-    apiKey: t.apiKey || keyForPlatform(t.provider),
+    // Fish 的密钥只有一把，放在「音色」页的 platformKeys.fish —— 朗读页那个框现在也是它。
+    // 老配置可能只把 Fish 密钥填在朗读页（tts.apiKey），那时 platformKeys.fish 是空的，补位用它。
+    // 其它提供方反过来：朗读页自己填的优先，没填才用「音色」页那把，
+    // 否则在那边保存的 OpenAI Key 对全局默认播报完全不起作用。
+    apiKey: t.provider === 'fish' ? keyForPlatform('fish') || t.apiKey : t.apiKey || keyForPlatform(t.provider),
     model: t.model,
     voice: t.voice,
     format: t.format,

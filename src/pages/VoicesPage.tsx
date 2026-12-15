@@ -714,7 +714,8 @@ export default function VoicesPage({ config, patch, notify }: Props) {
         {/* 为什么这里又有密钥：MiMo 跟朗读页共用一个，这两家只管找音色，得单独给 */}
         <div className="row__hint" style={{ marginTop: 14 }}>
           MiMo 的密钥不用在这里填 —— 它跟朗读页那个「API Key」是同一把。
-          Fish / OpenAI 只负责搜音色、不负责念，所以要各给一份。
+          Fish 这把也是同一把：朗读页选 Fish 时，那个框读写的就是这里这把，填一次两边都对。
+          OpenAI 只负责搜音色、不负责念，所以要单独给一份。
         </div>
 
         <div className="grid" style={{ marginTop: 8 }}>

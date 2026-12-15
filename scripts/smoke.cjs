@@ -767,6 +767,31 @@ function checkProviderListFallback() {
     )
   }
 
+  // ---- Fish 的密钥只有一把：朗读页跟音色页共用 platformKeys.fish ----
+  // 原来两处各填一遍，还会各存一份 —— 改了一边另一边不知道，
+  // 合成时用的到底是哪一把全看运气。
+  ok(
+    '朗读页的 Fish 密钥读写的是音色页那把（platformKeys.fish）',
+    /patch\(\{ platformKeys: \{ fish: v \} \}\)/.test(voiceSrc),
+  )
+  ok(
+    'Fish 优先用音色页那把钥匙（老配置才回退朗读页那份）',
+    /keyForPlatform\('fish'\)/.test(mainSrc),
+  )
+  ok(
+    '缺 Key 的提示看的是实际生效的那把',
+    /keyRequired && !apiKeyValue/.test(voiceSrc) && /value=\{apiKeyValue\}/.test(voiceSrc),
+  )
+  ok(
+    '在朗读页改 Fish 密钥不会冲掉 MiMo 那把（tts.apiKey 不动）',
+    /if \(t\.provider === 'fish'\) patch\(\{ platformKeys: \{ fish: v \} \}\)/.test(voiceSrc) &&
+      !/patch\(\{ tts: \{ apiKey: v \} \}\)/.test(voiceSrc),
+  )
+  ok(
+    '音色页说清 Fish 那把是同一把（不用填两遍）',
+    /朗读页选 Fish 时/.test(voicesSrc),
+  )
+
   // ---- 说明文字不许再被悄悄删掉 ----
   // M3E 改版那阵把各页的说明清了一轮（提交信息里就写着「清掉说明文字」），
   // 结果「音色设计 / 音色选择」这两个功能在界面上没头没尾，用户看不懂了。
@@ -5878,7 +5903,7 @@ function testTtsGuide() {
   )
   ok(
     '真要 Key 的才警告（自定义服务经常不校验 Key）',
-    /keyRequired = preset\?\.needsKey === true/.test(page) && /keyRequired && !t\.apiKey/.test(page),
+    /keyRequired = preset\?\.needsKey === true/.test(page) && /keyRequired && !apiKeyValue/.test(page),
   )
   ok('有「试一句」+「试听」', /试一句/.test(page) && /audition\(\{ text: sample \}\)/.test(page))
   ok('音色旁有「试听这个音色」', /试听这个音色/.test(page) && /audition\(\{ voice: t\.voice \}\)/.test(page))
