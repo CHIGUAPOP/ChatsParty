@@ -124,6 +124,17 @@ export function applyCardOpacity(value: unknown) {
   document.documentElement.style.setProperty('--cp-card-opacity', String(alpha))
 }
 
+/**
+ * 弹幕卡片也吃叠加层那套字体 / 强调色。
+ * 这样主界面、弹幕浮窗和 OBS 里的同一张卡片不只是字段相同，外观也一致；
+ * 只有尺寸按各自界面比例缩放。
+ */
+export function applyOverlayStyle(o: { accent?: string; fontFamily?: string } | undefined) {
+  const root = document.documentElement
+  root.style.setProperty('--cp-accent', o?.accent || '#D0BCFF')
+  root.style.setProperty('--cp-font', o?.fontFamily || 'system-ui, "Microsoft YaHei", sans-serif')
+}
+
 /** 从种子色生成一排 tonal 色板，供调色面板挑选 */
 export function tonalRamp(seed: string, tones: number[] = [95, 90, 80, 70, 60, 50, 40, 30, 20, 10]): string[] {
   let safeSeed = seed

@@ -136,10 +136,10 @@ export default function OverlayPage({ config, patch, notify }: Props) {
   const live = status.enabled && status.clients > 0
 
   return (
-    <div className="section page-cols">
+    <div className="section overlay-page">
       <SettingsGroup
-        icon="power" title="本地服务"
-        help="在 OBS 里加「浏览器」源，URL 填下面的地址，背景默认透明"
+        icon="power" title="OBS 连接"
+        desc="给 OBS / 直播姬用的本地弹幕画面；配好后在 OBS 里加「浏览器」源，URL 填下面的地址，背景默认透明"
         actions={
           <div className="row" style={{ gap: 8 }}>
             <Button variant="text" small onClick={() => api.overlay.open()} icon="link">
@@ -226,70 +226,9 @@ export default function OverlayPage({ config, patch, notify }: Props) {
       </SettingsGroup>
 
 
-      <SettingsGroup
-        icon="desktop" title="大小"
-        desc="整体缩放会把头像、间距、圆角连同文字一起放大或缩小；只想动字就单独调字体大小。OBS 画布不是 1920×1080 时先调这个。"
-      >
-        <Row label="界面大小" hint="左边对齐不变，整体等比例缩放">
-          <div style={{ width: 220 }}>
-            <Slider
-              value={o.scale ?? 100}
-              min={50}
-              max={200}
-              step={5}
-              onChange={(v) => patch({ overlay: { scale: v } })}
-              suffix="%"
-            />
-          </div>
-        </Row>
-        <Row label="字体大小" hint="只调字号，布局不动">
-          <div style={{ width: 220 }}>
-            <Slider
-              value={o.fontSize ?? 100}
-              min={50}
-              max={200}
-              step={5}
-              onChange={(v) => patch({ overlay: { fontSize: v } })}
-              suffix="%"
-            />
-          </div>
-        </Row>
-        <div className="row" style={{ gap: 8 }}>
-          <Button variant="text" small onClick={() => patch({ overlay: { scale: 100, fontSize: 100 } })} icon="refresh">
-            恢复默认
-          </Button>
-        </div>
-      </SettingsGroup>
-      <SettingsGroup
-        icon="link" title="拆开用（推荐）"
-       
-        actions={
-          <Button variant="text" small onClick={() => api.overlay.open('lyric')} icon="link">
-            预览歌词源
-          </Button>
-        }
-      >
-        <div className="panel-src">
-          {PANEL_SOURCES.map((p) => (
-            <div className="panel-src__row" key={p.id}>
-              <span className="panel-src__name">{p.name}</span>
-              <span className="panel-src__hint">{p.hint}</span>
-              <code className="overlay-url panel-src__url">{panelUrl(p.id)}</code>
-              <Button variant="tonal" small onClick={() => copy(p.id, panelUrl(p.id))}>
-                {copied === p.id ? '已复制' : '复制'}
-              </Button>
-              <Button variant="text" small onClick={() => api.overlay.open(p.id)} icon="link">
-                打开
-              </Button>
-            </div>
-          ))}
-        </div>
-        <div className="tip" style={{ marginTop: 10 }}>
-          建议按画布尺寸（1920×1080）建源，再用 OBS 的变换拖到想要的位置。
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup icon="chat" title="显示项">
+      <div className="overlay-grid">
+        <div className="overlay-col overlay-col--main">
+          <SettingsGroup icon="chat" title="弹幕显示" desc="位置、溢出、显示内容和条数；卡片样式在「弹幕样式」里调整。">
         <Row label="弹幕位置" hint="新弹幕始终贴着你选的角">
           <div style={{ width: 190 }}>
             <Select
@@ -337,19 +276,95 @@ export default function OverlayPage({ config, patch, notify }: Props) {
             <Slider value={o.maxItems} min={5} max={120} step={5} onChange={(v) => patch({ overlay: { maxItems: v } })} suffix=" 条" />
           </div>
         </Row>
-      </SettingsGroup>
-      <SettingsGroup
-        icon="video" title="画面适配"
-       
-        wide
-      >
-        <Row label="自动避让" hint="同一侧真挨在一起才叠开">
-          <Switch value={o.autoLayout !== false} onChange={(v) => patch({ overlay: { autoLayout: v } })} />
-        </Row>
-        <div className="tip" style={{ marginTop: 8 }}>
-          窄于 640px（或矮于 540px）时各块会限宽限高，给弹幕留地方。
+          </SettingsGroup>
         </div>
-      </SettingsGroup>
+
+        <div className="overlay-col overlay-col--side">
+          <SettingsGroup icon="palette" title="弹幕样式" desc="信息流开关、卡片透明度、字体和强调色；字体和强调色同时作用于主界面与弹幕浮窗的弹幕卡片。">
+          <Row
+            label="信息流样式"
+            hint="普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片；主界面、弹幕浮窗和叠加层同步生效"
+          >
+            <Switch
+              value={o.feedStyle === true}
+              onChange={(v) => patch({ overlay: { feedStyle: v } })}
+            />
+          </Row>
+          <Row label="卡片透明度" hint="100% 为当前设计；越低背景越透">
+            <div style={{ width: 220 }}>
+              <Slider
+                value={o.cardOpacity ?? 100}
+                min={20}
+                max={100}
+                step={5}
+                onChange={(v) => patch({ overlay: { cardOpacity: v } })}
+                suffix="%"
+              />
+            </div>
+          </Row>
+          <div className="grid">
+            <Select
+              label="字体"
+              value={o.fontFamily}
+              onChange={(v) => patch({ overlay: { fontFamily: v } })}
+              options={[
+                { value: 'system-ui, "Microsoft YaHei", sans-serif', label: '系统默认' },
+                { value: '"Microsoft YaHei", sans-serif', label: '微软雅黑' },
+                { value: '"PingFang SC", sans-serif', label: '苹方' },
+                { value: '"Source Han Sans SC", sans-serif', label: '思源黑体' },
+              ]}
+            />
+            <div className="cp-swatch">
+              <span className="cp-swatch__label">强调色</span>
+              <input
+                className="color-input"
+                type="color"
+                value={o.accent}
+                onChange={(e) => patch({ overlay: { accent: e.target.value.toUpperCase() } })}
+              />
+            </div>
+          </div>
+          </SettingsGroup>
+
+          <SettingsGroup icon="desktop" title="尺寸与适配" desc="整体缩放会把头像、间距、圆角连同文字一起放大或缩小；只想动字就单独调字体大小。OBS 画布不是 1920×1080 时先调这个。">
+        <Row label="界面大小" hint="左边对齐不变，整体等比例缩放">
+          <div style={{ width: 220 }}>
+            <Slider
+              value={o.scale ?? 100}
+              min={50}
+              max={200}
+              step={5}
+              onChange={(v) => patch({ overlay: { scale: v } })}
+              suffix="%"
+            />
+          </div>
+        </Row>
+        <Row label="字体大小" hint="只调字号，布局不动">
+          <div style={{ width: 220 }}>
+            <Slider
+              value={o.fontSize ?? 100}
+              min={50}
+              max={200}
+              step={5}
+              onChange={(v) => patch({ overlay: { fontSize: v } })}
+              suffix="%"
+            />
+          </div>
+        </Row>
+        <div className="row" style={{ gap: 8 }}>
+          <Button variant="text" small onClick={() => patch({ overlay: { scale: 100, fontSize: 100 } })} icon="refresh">
+            恢复默认
+          </Button>
+        </div>
+            <Row label="自动避让" hint="同一侧真挨在一起才叠开">
+              <Switch value={o.autoLayout !== false} onChange={(v) => patch({ overlay: { autoLayout: v } })} />
+            </Row>
+            <div className="tip" style={{ marginTop: 8 }}>
+              窄于 640px（或矮于 540px）时各块会限宽限高，给弹幕留地方。
+            </div>
+          </SettingsGroup>
+        </div>
+      </div>
 
       <Collapsible icon="music" title="画面里还能放什么" desc="点歌面板、歌词、音色选择面板、在线观众">
         <SettingsGroup
@@ -539,61 +554,47 @@ export default function OverlayPage({ config, patch, notify }: Props) {
       </Collapsible>
 
 
-      <Collapsible icon="palette" title="叠加层的样式" desc="字体、圆角、配色">
-        <SettingsGroup icon="palette" title="样式">
-          <div className="grid">
-            <Select
-              label="字体"
-              value={o.fontFamily}
-              onChange={(v) => patch({ overlay: { fontFamily: v } })}
-              options={[
-                { value: 'system-ui, "Microsoft YaHei", sans-serif', label: '系统默认' },
-                { value: '"Microsoft YaHei", sans-serif', label: '微软雅黑' },
-                { value: '"PingFang SC", sans-serif', label: '苹方' },
-                { value: '"Source Han Sans SC", sans-serif', label: '思源黑体' },
-              ]}
-            />
-            <div className="cp-swatch">
-              <span className="cp-swatch__label">强调色</span>
-              <input
-                className="color-input"
-                type="color"
-                value={o.accent}
-                onChange={(e) => patch({ overlay: { accent: e.target.value.toUpperCase() } })}
-              />
-            </div>
+      <Collapsible icon="link" title="拆开用（推荐）" desc="把弹幕、歌词、点歌、音色面板、在线观众拆成独立的 OBS 浏览器源">
+        <div className="card">
+          <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+            <Button variant="text" small onClick={() => api.overlay.open('lyric')} icon="link">
+              预览歌词源
+            </Button>
           </div>
-          <div style={{ marginTop: 16 }}>
-            <TextArea
-              label="自定义 CSS"
-              value={o.customCss}
-              onChange={(v) => patch({ overlay: { customCss: v } })}
-              rows={4}
-              placeholder=".cp-item { font-size: 20px; }"
-            />
-          </div>
-          <Row
-            label="信息流样式"
-            hint="普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片；主界面、弹幕浮窗和叠加层同步生效"
-          >
-            <Switch
-              value={o.feedStyle === true}
-              onChange={(v) => patch({ overlay: { feedStyle: v } })}
-            />
-          </Row>
-          <Row label="卡片透明度" hint="100% 为当前设计；越低卡片背景越透明，文字和头像不受影响">
-            <div style={{ width: 220 }}>
-              <Slider
-                value={o.cardOpacity ?? 100}
-                min={20}
-                max={100}
-                step={5}
-                onChange={(v) => patch({ overlay: { cardOpacity: v } })}
-                suffix="%"
-              />
+        <div className="panel-src">
+          {PANEL_SOURCES.map((p) => (
+            <div className="panel-src__row" key={p.id}>
+              <span className="panel-src__name">{p.name}</span>
+              <span className="panel-src__hint">{p.hint}</span>
+              <code className="overlay-url panel-src__url">{panelUrl(p.id)}</code>
+              <Button variant="tonal" small onClick={() => copy(p.id, panelUrl(p.id))}>
+                {copied === p.id ? '已复制' : '复制'}
+              </Button>
+              <Button variant="text" small onClick={() => api.overlay.open(p.id)} icon="link">
+                打开
+              </Button>
             </div>
-          </Row>
-        </SettingsGroup>
+          ))}
+        </div>
+        <div className="tip" style={{ marginTop: 10 }}>
+          建议按画布尺寸（1920×1080）建源，再用 OBS 的变换拖到想要的位置。
+        </div>
+        </div>
+      </Collapsible>
+
+      <Collapsible icon="edit" title="高级：自定义 CSS（仅叠加层）" desc="只在 OBS 叠加层页面注入；主界面和弹幕浮窗不加载">
+        <div className="card">
+          <TextArea
+            label="自定义 CSS"
+            value={o.customCss}
+            onChange={(v) => patch({ overlay: { customCss: v } })}
+            rows={4}
+            placeholder=".cp-item { font-size: 20px; }"
+          />
+          <div className="row__hint" style={{ marginTop: 8 }}>
+            主界面和弹幕浮窗共用信息流样式、透明度、字体与强调色；自定义 CSS 只影响叠加层，不跟随另外两处。
+          </div>
+        </div>
       </Collapsible>
     </div>
   )

@@ -1,7 +1,7 @@
 import React from 'react'
 import { api, AppConfig } from '../lib/api'
 import { PRESET_SEEDS } from '../lib/theme'
-import { Button, ButtonGroup, M3eField, Row, SettingsGroup, Slider, Switch } from '../components/ui'
+import { Button, ButtonGroup, M3eField, Row, SettingsGroup, Switch } from '../components/ui'
 
 interface Props {
   config: AppConfig
@@ -136,29 +136,6 @@ export default function AppearancePage({ config, patch, notify }: Props) {
         {gpuPending && <div className="row__hint">已打开，重启应用后才会换成 GPU 渲染</div>}
       </SettingsGroup>
 
-      <SettingsGroup icon="chat" title="弹幕呈现">
-        <Row
-          label="信息流样式"
-          hint="普通弹幕用轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片；同步作用于主界面、弹幕浮窗和 OBS 叠加层，关闭时保持当前样式"
-        >
-          <Switch
-            value={config.overlay?.feedStyle === true}
-            onChange={(v) => patch({ overlay: { feedStyle: v } })}
-          />
-        </Row>
-        <Row label="卡片透明度" hint="100% 为当前设计；越低卡片背景越透明，文字和头像不受影响">
-          <div style={{ width: 220 }}>
-            <Slider
-              value={config.overlay?.cardOpacity ?? 100}
-              min={20}
-              max={100}
-              step={5}
-              onChange={(v) => patch({ overlay: { cardOpacity: v } })}
-              suffix="%"
-            />
-          </div>
-        </Row>
-      </SettingsGroup>
     </div>
   )
 }

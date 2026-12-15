@@ -1157,8 +1157,16 @@ export function UserAvatar({
 
 /* --------------------------------- 徽章 --------------------------------- */
 
-export function Chip({ children, variant }: { children: React.ReactNode; variant?: 'gift' | 'sc' | 'guard' | 'ok' }) {
-  return <span className={`chip${variant ? ` chip--${variant}` : ''}`}>{children}</span>
+export function Chip({
+  children,
+  variant,
+  className,
+}: {
+  children: React.ReactNode
+  variant?: 'gift' | 'sc' | 'guard' | 'ok'
+  className?: string
+}) {
+  return <span className={`chip${variant ? ` chip--${variant}` : ''}${className ? ` ${className}` : ''}`}>{children}</span>
 }
 
 /* -------------------------------- 折叠块 -------------------------------- */

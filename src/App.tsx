@@ -1,7 +1,7 @@
 import React from 'react'
 import { api, AppConfig, LiveEvent, LoginInfo, UpdateCheckResult } from './lib/api'
 import { MusicPlayerProvider } from './lib/music-engine'
-import { applyCardOpacity, applyThemeConfig } from './lib/theme'
+import { applyCardOpacity, applyOverlayStyle, applyThemeConfig } from './lib/theme'
 import { setResolvedFace } from './lib/faces'
 import { useEmoticonBookSync } from './lib/emoticons'
 import { Avatar, Icon, Snackbar } from './components/ui'
@@ -159,7 +159,14 @@ export default function App() {
 
   React.useEffect(() => {
     if (config) paintTheme(config)
-  }, [config?.theme?.seed, config?.theme?.mode, config?.theme?.motion, config?.overlay?.cardOpacity])
+  }, [
+    config?.theme?.seed,
+    config?.theme?.mode,
+    config?.theme?.motion,
+    config?.overlay?.cardOpacity,
+    config?.overlay?.accent,
+    config?.overlay?.fontFamily,
+  ])
 
   React.useEffect(() => {
     api.bilibili.loginInfo().then(setLoginInfo)
@@ -445,6 +452,7 @@ export default function App() {
 function paintTheme(c: AppConfig) {
   applyThemeConfig(c.theme)
   applyCardOpacity(c.overlay?.cardOpacity)
+  applyOverlayStyle(c.overlay)
 }
 
 function statusLabel(s: string) {

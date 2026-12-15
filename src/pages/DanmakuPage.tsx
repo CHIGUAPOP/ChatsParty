@@ -362,14 +362,16 @@ export function EventRow({
         <div className="danmaku-head">
           <span className="danmaku-name">{name}</span>
           {medal && medal.name && (
-            <Chip>
+            <Chip className="danmaku-chip">
               {medal.name} · {medal.level}
             </Chip>
           )}
-          {isAnchor && <Chip variant="sc">主播</Chip>}
-          {ev.isAdmin && <Chip>房管</Chip>}
-          {tag && <Chip variant={tag.variant}>{tag.text}</Chip>}
-          {ev.price ? <Chip variant={ev.type === 'superchat' ? 'sc' : 'gift'}>¥{ev.price}</Chip> : null}
+          {isAnchor && <Chip variant="sc" className="danmaku-chip">主播</Chip>}
+          {ev.isAdmin && <Chip className="danmaku-chip">房管</Chip>}
+          {tag && <Chip variant={tag.variant} className="danmaku-chip">{tag.text}</Chip>}
+          {ev.price ? (
+            <Chip variant={ev.type === 'superchat' ? 'sc' : 'gift'} className="danmaku-chip danmaku-chip--price">¥{ev.price}</Chip>
+          ) : null}
         </div>
         {ev.emojiUrl ? (
           // B站图床认 Referer：带本机地址过去会 403，必须 no-referrer
