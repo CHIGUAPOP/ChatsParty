@@ -6326,6 +6326,38 @@ body {
   outline: none;
 }
 
+/* 每个音色单独指定型号：平时是个小按钮，点了变成选择器 */
+.vmodal__modelbtn {
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.vmodal__modelbtn:hover {
+  border-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-surface);
+}
+
+.vmodal__model {
+  margin-top: 4px;
+  width: 100%;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--md-sys-color-primary);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-size: 11.5px;
+  font-family: inherit;
+  outline: none;
+}
+
 .vmodal__acts {
   flex: 0 0 auto;
   display: flex;

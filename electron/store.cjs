@@ -2,6 +2,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { app, safeStorage } = require('electron')
+const { PROVIDERS } = require('./tts.cjs')
 
 const FILE_NAME = 'chatsparty.enc'
 
@@ -409,6 +410,12 @@ const DEFAULTS = {
      */
     closeToTray: true,
     /**
+     * 「每个音色各自指定型号」那次迁移做过没有。
+     *
+     * 只做一次：做完之后用户自己挑的型号（哪怕挑的就是默认那档）不能再被清掉。
+     */
+    voiceModelScoped: false,
+    /**
      * 「GPU 加速渲染」（默认关，重启生效）。
      *
      * 关着 = 强制软件渲染，无显卡 / 远程桌面 / 受限环境也能把窗口画出来。
@@ -537,6 +544,27 @@ class ConfigStore {
     // 同理，接口地址如果还指着上一家平台，合成一定 401，清掉让它走默认
     const pb = this.data?.platformBase
     if (pb && /fishaudio\.org/i.test(String(pb.fish || ''))) pb.fish = ''
+
+    // 音色档案的型号改成「每个音色各自指定」之后，注册时预填的那个默认档要清掉。
+    //
+    // 为什么：预填值会挡住「全局统一指定型号」—— 用户明明在全局换型号了，
+    // 音色还在用登记那一刻的旧型号，看着就像「换了没反应」。
+    // 现在档案里的型号含义是「空 = 跟着全局走」，预填值自然就该让位。
+    //
+    // 只做一次（voiceModelScoped）：做完之后用户自己挑的型号不许再被清 ——
+    // 哪怕他挑的正好是默认那档，那也是他点的，不能动。
+    const g = this.data?.general
+    if (g && g.voiceModelScoped !== true) {
+      const lib = Array.isArray(this.data?.voiceLibrary) ? this.data.voiceLibrary : []
+      for (const p of lib) {
+        if (!p || !p.model) continue
+        // 设计 / 克隆音色的型号是它的一部分（靠这三个驱动），不能清
+        if (p.mimoMode && p.mimoMode !== 'preset') continue
+        const list = (PROVIDERS[p.platform] || {}).models || []
+        if (list.includes(p.model)) p.model = ''
+      }
+      g.voiceModelScoped = true
+    }
   }
 
   /**

@@ -12,6 +12,10 @@ interface Props {
   bindings: Record<string, string>
   /** 当前全局默认嗓子：提供方和音色 id 都要对上才算 */
   tts?: { provider?: string; voice?: string }
+  /** 各平台能用的型号（platform id -> 型号列表），给「这个音色用哪档型号」的选择器用 */
+  modelsByPlatform?: Record<string, string[]>
+  /** 全局统一指定的型号（platform id -> 型号），用来显示「跟着全局」时实际用的是哪一档 */
+  globalModels?: Record<string, string>
   notify: (m: string, e?: boolean) => void
 }
 
@@ -58,7 +62,16 @@ function haystack(v: VoiceProfile) {
  * 想批量停用几个吃额度的、想给一串人解绑）一次要动好几个，逐条点太磨人。
  * 所以这里把「库」摊平成一张表：能搜、能多选、选中一批之后批量启停 / 解绑 / 删除。
  */
-export default function VoiceManager({ open, onClose, library, bindings, tts, notify }: Props) {
+export default function VoiceManager({
+  open,
+  onClose,
+  library,
+  bindings,
+  tts,
+  modelsByPlatform,
+  globalModels,
+  notify,
+}: Props) {
   const [q, setQ] = React.useState('')
   const [filter, setFilter] = React.useState<FilterKey>('all')
   const [picked, setPicked] = React.useState<string[]>([])
@@ -67,6 +80,8 @@ export default function VoiceManager({ open, onClose, library, bindings, tts, no
   const [confirmDelete, setConfirmDelete] = React.useState('')
   const [renaming, setRenaming] = React.useState('')
   const [draftName, setDraftName] = React.useState('')
+  /** 正在改型号的那一行（音色 id） */
+  const [editingModel, setEditingModel] = React.useState('')
 
   // 每次打开都从头开始：上一次的搜索词和勾选留着只会让人以为漏选
   React.useEffect(() => {
@@ -78,6 +93,7 @@ export default function VoiceManager({ open, onClose, library, bindings, tts, no
     setConfirmBatch(false)
     setConfirmDelete('')
     setRenaming('')
+    setEditingModel('')
   }, [open])
 
   // Esc 关掉。输入框里打字时也照关 —— 这面板不是表单，误触 Esc 不该丢东西
@@ -239,6 +255,32 @@ export default function VoiceManager({ open, onClose, library, bindings, tts, no
       notify(`默认音色已换成「${v.name}」`)
     })
 
+  /** 这个平台有哪些型号可选 */
+  const modelsOf = (platform: string) => modelsByPlatform?.[platform] || []
+
+  /**
+   * 这个音色实际会用哪一档型号。
+   *
+   * 跟主进程 profileCfg 一个口径：自己指定的 → 全局统一指定的 → 平台默认那档。
+   * 界面上显示的就是这个值 —— 不然用户改了全局，这里还写着旧型号，看不出实际用哪档。
+   */
+  const effectiveModel = (v: VoiceProfile) => {
+    const list = modelsOf(v.platform)
+    return v.model || globalModels?.[v.platform] || list[0] || v.model || ''
+  }
+
+  const commitModel = async (v: VoiceProfile, value: string) => {
+    setEditingModel('')
+    const model = String(value || '').trim()
+    if (String(v.model || '') === model) return
+    try {
+      await api.voices.save({ id: v.id, model })
+      notify(model ? `「${v.name}」以后用 ${model} 念` : `「${v.name}」改回跟着全局走`)
+    } catch (e: any) {
+      notify(String(e?.message || e), true)
+    }
+  }
+
   const startRename = (v: VoiceProfile) => {
     setRenaming(v.id)
     setDraftName(v.name)
@@ -385,6 +427,34 @@ export default function VoiceManager({ open, onClose, library, bindings, tts, no
                       {v.voice ? ` · ${v.voice}` : ''}
                       {users.length ? ` · ${users.length} 人使用中` : ' · 没人用'}
                     </div>
+                    {modelsOf(v.platform).length > 0 ? (
+                      editingModel === v.id ? (
+                        <select
+                          className="vmodal__model"
+                          value={v.model || ''}
+                          autoFocus
+                          onChange={(e) => commitModel(v, e.target.value)}
+                          onBlur={() => setEditingModel('')}
+                          aria-label={`${v.name} 用的型号`}
+                        >
+                          <option value="">（跟着全局 / 平台默认）</option>
+                          {modelsOf(v.platform).map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <button
+                          className="vmodal__modelbtn"
+                          onClick={() => setEditingModel(v.id)}
+                          title="改这个音色用的型号"
+                        >
+                          型号 {effectiveModel(v) || '（没指定）'}
+                          {v.model ? '' : ' · 跟全局'}
+                        </button>
+                      )
+                    ) : null}
                   </div>
                   <div className="vmodal__acts">
                     <Switch value={!off} onChange={() => toggleEnabled(v)} />

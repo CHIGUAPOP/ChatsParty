@@ -391,7 +391,9 @@ function profileFromVoice({ source, voice, ownerUid, ownerName, cfg }) {
     protocol: preset.protocol || 'chat-completions',
     baseUrl: String(preset.baseUrl || cfg?.tts?.baseUrl || ''),
     apiKey: source === 'openai' ? String(cfg?.platformKeys?.openai || '') : '',
-    model: preset.models?.[0] || '',
+    // 型号留空 = 跟着全局统一指定的那档走（用户全局换型号时，新注册的音色也跟着换）。
+    // 要给这一个音色单独指定，在「管理音色」里点它的型号。
+    model: '',
     voice: voice.id,
     voiceHint: String(voice.hint || '').slice(0, 60),
     format: source === 'edge' ? 'mp3' : source === 'fish' ? 'mp3' : source === 'system' ? 'wav' : String(cfg?.tts?.format || 'wav'),

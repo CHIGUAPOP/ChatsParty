@@ -617,6 +617,9 @@ function checkProviderListFallback() {
   const floatCjs = read('electron', 'float.cjs')
   const mainSrc = read('electron', 'main.cjs')
   const floatShellSrc = read('src', 'float', 'FloatShell.tsx')
+  const storeSrc = read('electron', 'store.cjs')
+  const voicesCjsSrc = read('electron', 'voices.cjs')
+  const vmSrc = read('src', 'components', 'VoiceManager.tsx')
 
   /** 取某个对象的字面量正文 */
   const block = (src, start) => {
@@ -790,6 +793,39 @@ function checkProviderListFallback() {
   ok(
     '音色页说清 Fish 那把是同一把（不用填两遍）',
     /朗读页选 Fish 时/.test(voicesSrc),
+  )
+
+  // ---- 每个音色单独指定型号 ----
+  // 型号三级优先：自己指定的 → 全局统一指定的 → 平台默认那档。
+  // 以前只有全局那一档，登记音色时预填的默认型号还会挡住它（全局换了型号，音色还在用旧的）。
+  ok(
+    '型号三级优先：音色自己指定的排最前',
+    /function modelForProfile/.test(mainSrc) &&
+      /p\.model \|\| cfg\.platformModel\?\.\[p\.platform\]/.test(mainSrc),
+  )
+  ok(
+    '音色档案的型号就是各自存的那份（profileCfg 用它）',
+    /model: modelForProfile\(p, cfg\)/.test(mainSrc),
+  )
+  ok(
+    '「设为默认音色」也是同一个口径',
+    /model: modelForProfile\(p, cfg\)/.test(mainSrc),
+  )
+  ok(
+    '注册音色不再预填型号（空 = 跟全局走）',
+    /model: '',/.test(voicesCjsSrc),
+  )
+  ok(
+    '老档案里预填的默认型号会被清一次（一次性迁移）',
+    /voiceModelScoped/.test(storeSrc) && /p\.model = ''/.test(storeSrc),
+  )
+  ok(
+    '管理音色里能单独改型号',
+    /vmodal__modelbtn/.test(vmSrc) && /commitModel/.test(vmSrc) && /modelsByPlatform/.test(vmSrc),
+  )
+  ok(
+    '全局那栏说清它跟「单独指定」的关系',
+    /统一指定/.test(voicesSrc),
   )
 
   // ---- 说明文字不许再被悄悄删掉 ----
@@ -3572,7 +3608,13 @@ function testVoicePickWiring() {
   ok('ttsCfg 带上复刻样音', /cloneFile: t\.cloneFile \|\| ''/.test(main))
   ok('有「设为默认」的 IPC', /ipcMain\.handle\('voices:useAsDefault'/.test(main))
   ok('设为默认会把设计三件套一起写进去', /mimoMode: p\.mimoMode \|\| 'preset',\s*\n\s*designPrompt: p\.designPrompt \|\| '',\s*\n\s*cloneFile: p\.cloneFile \|\| '',/.test(main))
-  ok('界面上的模型别名优先于档案里那个', /model: cfg\.platformModel\?\.\[p\.platform\] \|\| p\.model \|\| ''/.test(main))
+  // 以前是「界面上的全局别名优先于档案里那个」。现在每个音色都能单独指定型号了，
+  // 规矩换成三级：音色自己指定的 → 全局统一指定的 → 平台默认那档。
+  ok(
+    '型号三级优先：音色自己指定的 → 全局 → 平台默认',
+    /function modelForProfile/.test(main) &&
+      /p\.model \|\| cfg\.platformModel\?\.\[p\.platform\] \|\| def/.test(main),
+  )
   ok('渲染层预加载暴露了 useAsDefault', /useAsDefault: \(id\) => ipcRenderer\.invoke\('voices:useAsDefault', id\)/.test(preload))
   ok('api 类型里有 useAsDefault', /useAsDefault: \(id: string\)/.test(apiTs))
 

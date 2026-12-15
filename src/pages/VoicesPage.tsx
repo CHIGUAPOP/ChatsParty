@@ -535,6 +535,8 @@ export default function VoicesPage({ config, patch, notify }: Props) {
   const [testingId, setTestingId] = React.useState('')
   const [checking, setChecking] = React.useState(false)
   const [fishModels, setFishModels] = React.useState<string[]>([])
+  /** 各平台能用的型号（platform id -> 型号列表），「管理音色」里给每个音色单独选型号用 */
+  const [providerModels, setProviderModels] = React.useState<Record<string, string[]>>({})
   const [clearing, setClearing] = React.useState(false)
   const [netResults, setNetResults] = React.useState<
     { id: string; label: string; base: string; dns: string; ip: string; tcp: string; http: number | null; ok: boolean; message: string }[]
@@ -553,7 +555,19 @@ export default function VoicesPage({ config, patch, notify }: Props) {
       setBindings(v.bindings || {})
     })
     // Fish 的模型名是官网随时在变的，从主进程那份清单里取
-    api.tts.providers().then((r: any) => setFishModels(r?.fish?.models || [])).catch(() => {})
+    api
+      .tts
+      .providers()
+      .then((r: any) => {
+        setFishModels(r?.fish?.models || [])
+        const map: Record<string, string[]> = {}
+        for (const [id, p] of Object.entries(r || {})) {
+          const ms = (p as any)?.models
+          if (Array.isArray(ms) && ms.length) map[id] = ms
+        }
+        setProviderModels(map)
+      })
+      .catch(() => {})
     return off
   }, [])
 
@@ -756,11 +770,11 @@ export default function VoicesPage({ config, patch, notify }: Props) {
         <div className="grid" style={{ marginTop: 12 }}>
           <Select
             label="Fish 模型"
-            hint="合成报 401/402 就换一个"
+            hint="统一指定：没单独指定型号的音色都用它；要单独换某个音色，在「管理音色」里点它的型号"
             value={config.platformModel?.fish || ''}
             onChange={(v) => patch({ platformModel: { fish: v } })}
             options={[
-              { value: '', label: '自动（按音色档案）' },
+              { value: '', label: '不指定（各音色用它自己那档）' },
               ...fishModels.map((m) => ({
                 value: m,
                 label: /flash|turbo/.test(m) ? `${m}（更快 · 更省）` : m })),
@@ -923,6 +937,8 @@ export default function VoicesPage({ config, patch, notify }: Props) {
         library={library}
         bindings={bindings}
         tts={config.tts}
+        modelsByPlatform={providerModels}
+        globalModels={config.platformModel as any}
         notify={notify}
       />
     </div>

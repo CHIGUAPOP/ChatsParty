@@ -1776,6 +1776,22 @@ function sanitizeSecrets(patch) {
   return notes
 }
 
+/**
+ * 一个音色实际会用哪个型号。
+ *
+ * 三级优先，谁在前谁说了算：
+ *   1. 这个音色自己指定的（用户在「管理音色」里单独挑的）—— 点过头的，不能被全局盖掉
+ *   2. 全局统一指定的（音色页那栏）—— 换了型号不用把已注册的音色重新注册一遍
+ *   3. 平台的默认那档
+ *
+ * 两边都得有：第 2 条管「一把换全局」，第 1 条管「每个音色单独换」。
+ * 档案里的型号为空 = 跟着全局走（注册时不再预填，见 store.cjs 里那次一次性迁移）。
+ */
+function modelForProfile(p, cfg) {
+  const def = (PROVIDERS[p.platform] || {}).models?.[0] || ''
+  return p.model || cfg.platformModel?.[p.platform] || def
+}
+
 function profileCfg(p) {
   const speed = Number(p.speed) || 1
   const cfg = store.get()
@@ -1785,8 +1801,8 @@ function profileCfg(p) {
     // 平台地址以全局配置为准，换了镜像 / 中转时所有已注册音色一起生效
     baseUrl: cfg.platformBase?.[p.platform] || p.baseUrl,
     apiKey: keyForPlatform(p.platform),
-    // 界面上统一指定的模型优先：换了模型不用把已注册的音色重新注册一遍
-    model: cfg.platformModel?.[p.platform] || p.model,
+    // 型号：这个音色自己指定的 → 全局统一指定的 → 平台默认那档
+    model: modelForProfile(p, cfg),
     voice: p.voice,
     format: p.format,
     speed,
@@ -3758,8 +3774,8 @@ function registerIpc() {
     const next = {
       provider: p.platform,
       protocol: p.protocol || '',
-      // 界面上统一指定的模型优先，换了模型不用把音色重新注册一遍（跟 profileCfg 一个口径）
-      model: cfg.platformModel?.[p.platform] || p.model || '',
+      // 跟 profileCfg 一个口径：自己指定的 → 全局 → 平台默认
+      model: modelForProfile(p, cfg),
       voice: p.voice || '',
       format: p.format || '',
       // 设计 / 克隆音色靠这三样驱动，不带上就还是 preset 那条嗓子
