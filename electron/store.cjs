@@ -152,6 +152,9 @@ const DEFAULTS = {
     showMedal: true,
     showGift: true,
     showSuperchat: true,
+    // 信息流样式：普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片。
+    // 同时作用于主界面弹幕列表、弹幕浮窗和 OBS 叠加层，默认关闭保持老气泡风格
+    feedStyle: false,
     // 点歌面板：关掉就只出弹幕。位置与队列条数也是主播自己定的
     showMusic: true,
     musicPos: 'tl',

@@ -2421,6 +2421,39 @@ body {
   word-break: break-word;
 }
 
+/* 弹幕呈现预览同步信息流样式；这里只做等比缩小，不另起一套内容 */
+.dm-preview.is-feed .dm-preview__item {
+  gap: 6px;
+  max-width: 300px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.dm-preview.is-feed .dm-preview__face {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+}
+
+.dm-preview.is-feed .dm-preview__head {
+  display: inline-flex;
+  margin: 0 6px 0 0;
+  vertical-align: top;
+}
+
+.dm-preview.is-feed .dm-preview__name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dm-preview.is-feed .dm-preview__text {
+  display: inline;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
 /* ==========================================================================
    歌词位置预览（叠加层页设置用）
    class 名与 overlay/index.html 的歌词区一致，只把尺寸缩到预览台放得下的量级。
@@ -6428,3 +6461,152 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+
+/* ==========================================================================
+   弹幕信息流样式（config.overlay.feedStyle，默认关闭）
+   参考 LAPLACE Chat 的呈现思路，但只做一套轻量实现：
+   - 普通弹幕：透明行内排版，头像 + 用户名/徽章 + 正文
+   - 礼物 / 醒目留言 / 上舰：强调卡片
+   主界面、弹幕浮窗和 OBS 叠加层共用同样的字段、顺序和类名语义；
+   三个地方只有尺寸比例不同。开关打开时才加 .is-feed，老样式完全不受影响。
+   ========================================================================== */
+.danmaku-item.is-feed {
+  gap: 8px;
+  min-height: 0;
+  max-width: 460px;
+  padding: 4px 8px;
+  margin: 2px 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  align-items: flex-start;
+}
+
+.danmaku-item.is-feed:hover {
+  background: var(--md-sys-color-surface-container);
+}
+
+.danmaku-item.is-feed .avatar {
+  width: 28px;
+  height: 28px;
+}
+
+.danmaku-item.is-feed .avatar-btn {
+  line-height: 0;
+}
+
+.danmaku-item.is-feed .danmaku-body {
+  display: block;
+}
+
+.danmaku-item.is-feed .danmaku-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 6px 0 0;
+  vertical-align: top;
+  flex-wrap: wrap;
+}
+
+.danmaku-item.is-feed .danmaku-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.danmaku-item.is-feed .danmaku-text {
+  display: inline;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.danmaku-item.is-feed .chip {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.danmaku-item.is-feed .danmaku-emote {
+  height: 1.6em;
+}
+
+.danmaku-item.is-feed .danmaku-emoji {
+  height: 34px;
+}
+
+/* 付费事件：仍然用卡片，但比默认的整行气泡更强调颜色、价格和动作 */
+.danmaku-item.is-feed.is-gift,
+.danmaku-item.is-feed.is-superchat,
+.danmaku-item.is-feed.is-guard {
+  padding: 10px 12px;
+  margin: 4px 0;
+  border-radius: 10px;
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+}
+
+.danmaku-item.is-feed.is-gift {
+  background: #6f4a1d;
+}
+
+.danmaku-item.is-feed.is-superchat {
+  background: #39306f;
+}
+
+.danmaku-item.is-feed.is-guard {
+  background: #6e2730;
+}
+
+.danmaku-item.is-feed.is-gift:hover,
+.danmaku-item.is-feed.is-superchat:hover,
+.danmaku-item.is-feed.is-guard:hover {
+  background: #6f4a1d;
+}
+
+.danmaku-item.is-feed.is-superchat:hover {
+  background: #39306f;
+}
+
+.danmaku-item.is-feed.is-guard:hover {
+  background: #6e2730;
+}
+
+.danmaku-item.is-feed.is-gift .avatar,
+.danmaku-item.is-feed.is-superchat .avatar,
+.danmaku-item.is-feed.is-guard .avatar {
+  width: 32px;
+  height: 32px;
+}
+
+.danmaku-item.is-feed.is-gift .danmaku-head,
+.danmaku-item.is-feed.is-superchat .danmaku-head,
+.danmaku-item.is-feed.is-guard .danmaku-head {
+  display: flex;
+  margin: 0 0 4px;
+}
+
+.danmaku-item.is-feed.is-gift .danmaku-name,
+.danmaku-item.is-feed.is-superchat .danmaku-name,
+.danmaku-item.is-feed.is-guard .danmaku-name {
+  color: #fff;
+}
+
+.danmaku-item.is-feed.is-gift .danmaku-text,
+.danmaku-item.is-feed.is-superchat .danmaku-text,
+.danmaku-item.is-feed.is-guard .danmaku-text {
+  display: block;
+  margin-top: 4px;
+  color: #fff;
+}
+
+.danmaku-item.is-feed.is-gift .danmaku-emoji,
+.danmaku-item.is-feed.is-superchat .danmaku-emoji,
+.danmaku-item.is-feed.is-guard .danmaku-emoji {
+  height: 36px;
+}
+
+.danmaku-item.is-feed.is-gift .chip,
+.danmaku-item.is-feed.is-superchat .chip,
+.danmaku-item.is-feed.is-guard .chip {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}

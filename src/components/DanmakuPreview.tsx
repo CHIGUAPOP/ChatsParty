@@ -41,10 +41,10 @@ const DEMO = [
   { name: '喵星人', text: '最新一条，紧贴你选的那个角', medal: null, latest: true },
 ]
 
-export default function DanmakuPreview({ pos }: { pos?: unknown }) {
+export default function DanmakuPreview({ pos, feed = false }: { pos?: unknown; feed?: boolean }) {
   const p = normalizeDanmakuPos(pos)
   return (
-    <div className="dm-preview" data-pos={p}>
+    <div className={`dm-preview${feed ? ' is-feed' : ''}`} data-pos={p}>
       {DEMO.map((it, i) => (
         <div className={`dm-preview__item${it.latest ? ' is-latest' : ''}`} key={i}>
           <div className="dm-preview__face" />

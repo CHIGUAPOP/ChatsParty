@@ -164,6 +164,17 @@
         color: #fff;
       }
 
+      /* 角色（主播/房管）与事件类型标记。和主界面的 Chip 保持同一组内容 */
+      .cp-badge {
+        font-size: calc(11 * var(--cp-fs));
+        line-height: 1.2;
+        padding: calc(1 * var(--cp-u)) calc(6 * var(--cp-u));
+        border-radius: calc(6 * var(--cp-u));
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        white-space: nowrap;
+      }
+
       .cp-text {
         font-size: calc(16 * var(--cp-fs));
         line-height: 1.5;
@@ -174,6 +185,11 @@
       .cp-text img {
         height: calc(24 * var(--cp-u));
         vertical-align: middle;
+      }
+
+      .cp-text img.cp-emoji {
+        height: calc(40 * var(--cp-u));
+        width: auto;
       }
 
       /*
@@ -1043,6 +1059,140 @@
         max-height: 100%;
         overflow: hidden;
       }
+
+      /* ==========================================================================
+         信息流样式（cfg.feedStyle，默认关闭）
+         与主界面 .danmaku-item.is-feed 对齐：普通弹幕轻量行内排版，
+         礼物 / 醒目留言 / 上舰用强调卡片。这里只按 --cp-u / --cp-fs 缩放，
+         字段、顺序和版式不能和主界面/弹幕浮窗各写各的。
+         ========================================================================== */
+      #app.is-feed .cp-item {
+        gap: calc(8 * var(--cp-u));
+        padding: calc(4 * var(--cp-u)) calc(8 * var(--cp-u));
+        margin: calc(2 * var(--cp-u)) 0;
+        border-radius: calc(10 * var(--cp-u));
+        background: transparent;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        align-items: flex-start;
+      }
+
+      #app.is-feed .cp-face {
+        width: calc(28 * var(--cp-u));
+        height: calc(28 * var(--cp-u));
+        flex: 0 0 calc(28 * var(--cp-u));
+      }
+
+      #app.is-feed .cp-face--none {
+        font-size: calc(12 * var(--cp-fs));
+      }
+
+      #app.is-feed .cp-body {
+        display: block;
+      }
+
+      #app.is-feed .cp-head {
+        display: inline-flex;
+        align-items: center;
+        gap: calc(6 * var(--cp-u));
+        margin: 0 calc(6 * var(--cp-u)) 0 0;
+        vertical-align: top;
+        flex-wrap: wrap;
+      }
+
+      #app.is-feed .cp-name {
+        font-size: calc(13 * var(--cp-fs));
+        font-weight: 700;
+      }
+
+      #app.is-feed .cp-text {
+        display: inline;
+        font-size: calc(15 * var(--cp-fs));
+        line-height: 1.55;
+      }
+
+      #app.is-feed .cp-text img.cp-emote {
+        height: 1.6em;
+        width: auto;
+        vertical-align: -0.3em;
+      }
+
+      #app.is-feed .cp-text img.cp-emoji {
+        height: calc(34 * var(--cp-u));
+      }
+
+      #app.is-feed .cp-item.is-gift,
+      #app.is-feed .cp-item.is-superchat,
+      #app.is-feed .cp-item.is-guard {
+        padding: calc(10 * var(--cp-u)) calc(12 * var(--cp-u));
+        margin: calc(4 * var(--cp-u)) 0;
+        border-radius: calc(10 * var(--cp-u));
+        color: #fff;
+        box-shadow: 0 calc(2 * var(--cp-u)) calc(10 * var(--cp-u)) rgba(0, 0, 0, 0.24);
+        border-left: none;
+        border-right: none;
+      }
+
+      #app.is-feed .cp-item.is-gift {
+        background: #6f4a1d;
+      }
+
+      #app.is-feed .cp-item.is-superchat {
+        background: #39306f;
+      }
+
+      #app.is-feed .cp-item.is-guard {
+        background: #6e2730;
+      }
+
+      #app.is-feed .cp-item.is-gift .cp-face,
+      #app.is-feed .cp-item.is-superchat .cp-face,
+      #app.is-feed .cp-item.is-guard .cp-face {
+        width: calc(32 * var(--cp-u));
+        height: calc(32 * var(--cp-u));
+        flex: 0 0 calc(32 * var(--cp-u));
+      }
+
+      #app.is-feed .cp-item.is-gift .cp-head,
+      #app.is-feed .cp-item.is-superchat .cp-head,
+      #app.is-feed .cp-item.is-guard .cp-head {
+        display: flex;
+        margin: 0 0 calc(4 * var(--cp-u));
+      }
+
+      #app.is-feed .cp-item.is-gift .cp-name,
+      #app.is-feed .cp-item.is-superchat .cp-name,
+      #app.is-feed .cp-item.is-guard .cp-name {
+        color: #fff;
+      }
+
+      #app.is-feed .cp-item.is-gift .cp-text,
+      #app.is-feed .cp-item.is-superchat .cp-text,
+      #app.is-feed .cp-item.is-guard .cp-text {
+        display: block;
+        margin-top: calc(4 * var(--cp-u));
+        color: #fff;
+      }
+
+      #app.is-feed .cp-item.is-gift .cp-text img.cp-emoji,
+      #app.is-feed .cp-item.is-superchat .cp-text img.cp-emoji,
+      #app.is-feed .cp-item.is-guard .cp-text img.cp-emoji {
+        height: calc(36 * var(--cp-u));
+      }
+
+      #app.is-feed .cp-item.is-gift .cp-badge,
+      #app.is-feed .cp-item.is-superchat .cp-badge,
+      #app.is-feed .cp-item.is-guard .cp-badge,
+      #app.is-feed .cp-item.is-gift .cp-medal,
+      #app.is-feed .cp-item.is-superchat .cp-medal,
+      #app.is-feed .cp-item.is-guard .cp-medal,
+      #app.is-feed .cp-item.is-gift .cp-price,
+      #app.is-feed .cp-item.is-superchat .cp-price,
+      #app.is-feed .cp-item.is-guard .cp-price {
+        background: rgba(255, 255, 255, 0.18);
+        color: #fff;
+      }
     </style>
   </head>
   <body>
@@ -1100,6 +1250,9 @@
         showMedal: true,
         showGift: true,
         showSuperchat: true,
+        // 信息流样式：普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片。
+        // 默认关闭；打开后和主界面、弹幕浮窗使用同一套内容与版式（只按比例缩放）
+        feedStyle: false,
         showMusic: true,
         musicPos: 'tl',
         musicQueueCount: 3,
@@ -1257,6 +1410,10 @@
         root.style.setProperty('--cp-u', ui + 'px')
         root.style.setProperty('--cp-fs', ui * ratio(cfg.fontSize) + 'px')
         customStyle.textContent = cfg.customCss || ''
+        app.classList.toggle('is-feed', cfg.feedStyle === true)
+        for (const item of app.querySelectorAll('.cp-item')) {
+          item.classList.toggle('is-feed', cfg.feedStyle === true)
+        }
         app.setAttribute('data-pos', danmakuPos())
         renderMusic()
         renderLyric()
@@ -1998,6 +2155,7 @@
           if (e) {
             hit = true;
             const img = document.createElement('img');
+            img.className = 'cp-emote';
             img.src = e.url;
             img.alt = m[1];
             // B站图床认 Referer：OBS 那边是从本机地址请求的，带过去会 403
@@ -2021,10 +2179,20 @@
         if (ev.type === 'enter' || ev.type === 'live' || ev.type === 'offline') return
 
         const el = document.createElement('div')
-        el.className = 'cp-item'
-        if (ev.type === 'gift') el.classList.add('is-gift')
-        if (ev.type === 'guard') el.classList.add('is-guard')
-        if (ev.type === 'superchat') el.classList.add('is-superchat')
+        // 与主界面 EventRow 使用同一套类型类名；两边的内容字段、顺序必须保持一致
+        el.className = 'cp-item ' + (ev.type === 'danmaku' ? 'is-message' : 'is-' + ev.type)
+        if (cfg.feedStyle === true) el.classList.add('is-feed')
+        if (ev.isAnchor === true) el.classList.add('is-anchor')
+        if (ev.isAdmin) el.classList.add('is-admin')
+
+        const displayName = ev.username || (ev.uid ? '用户' + ev.uid : '匿名用户')
+
+        function addBadge(text, extraClass) {
+          const badge = document.createElement('span')
+          badge.className = 'cp-badge' + (extraClass ? ' ' + extraClass : '')
+          badge.textContent = text
+          return badge
+        }
 
         if (cfg.showFace) {
           if (ev.face) {
@@ -2040,7 +2208,7 @@
           } else {
             const ph = document.createElement('div')
             ph.className = 'cp-face cp-face--none'
-            ph.textContent = (ev.username || '?').slice(0, 1)
+            ph.textContent = displayName.slice(0, 1)
             el.appendChild(ph)
           }
         }
@@ -2052,7 +2220,7 @@
         head.className = 'cp-head'
         const name = document.createElement('span')
         name.className = 'cp-name'
-        name.textContent = ev.username || '观众'
+        name.textContent = displayName
         head.appendChild(name)
 
         if (cfg.showMedal && ev.medal && ev.medal.name) {
@@ -2061,6 +2229,10 @@
           medal.textContent = ev.medal.name + ' · ' + ev.medal.level
           head.appendChild(medal)
         }
+        if (ev.isAnchor === true) head.appendChild(addBadge('主播', 'is-role'))
+        if (ev.isAdmin) head.appendChild(addBadge('房管', 'is-role'))
+        const typeTag = { gift: '礼物', guard: '上舰', superchat: '醒目留言' }[ev.type]
+        if (typeTag) head.appendChild(addBadge(typeTag, 'is-kind is-' + ev.type))
         if (ev.price) {
           const price = document.createElement('span')
           price.className = 'cp-price'
@@ -2073,8 +2245,8 @@
         text.className = 'cp-text'
         if (ev.emojiUrl) {
           const img = document.createElement('img')
+          img.className = 'cp-emoji'
           img.src = ev.emojiUrl
-          img.style.height = '40px'
           // 同上：图床认 Referer，OBS 页面带本机 Referer 会 403
           img.referrerPolicy = 'no-referrer'
           text.appendChild(img)

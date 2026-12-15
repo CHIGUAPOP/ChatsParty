@@ -129,7 +129,14 @@ export default function DanmakuPage({ config, patch, notify, events, status, onO
                 {status === 'idle' ? '还没连接直播间，先去「连接」页填房间号' : '等待弹幕…'}
               </div>
             ) : (
-              events.map((e, i) => <EventRow key={e.id || i} ev={e} anchorUid={Number(config.room?.anchorUid) || 0} />)
+              events.map((e, i) => (
+                <EventRow
+                  key={e.id || i}
+                  ev={e}
+                  anchorUid={Number(config.room?.anchorUid) || 0}
+                  feedStyle={config.overlay?.feedStyle === true}
+                />
+              ))
             )}
           </div>
         </FloatRegion>
@@ -321,22 +328,35 @@ export function EventRow({
   ev,
   anchorUid = 0,
   showFace = true,
+  feedStyle = false,
 }: {
   ev: LiveEvent
   anchorUid?: number
   showFace?: boolean
+  feedStyle?: boolean
 }) {
   const tag = TYPE_LABEL[ev.type]
   const medal = ev.medal
   const name = ev.username || (ev.uid ? `用户${ev.uid}` : '匿名用户')
   // 主播身上没有自己房间的粉丝牌，房管位也不是他 —— 弹幕包里根本没有「我是主播」这个字段，
   // 只能拿 uid 和连接房间时记下的主播 uid 比。标出来是为了让「谁会被当成主播放行」看得见。
-  const isAnchor = anchorUid > 0 && Number(ev.uid) === anchorUid
+  // 主进程会补 isAnchor；旧数据 / 手工测试数据仍然按房间主播 uid 兜底
+  const isAnchor = ev.isAnchor === true || (anchorUid > 0 && Number(ev.uid) === anchorUid)
+  const typeClass = ev.type === 'danmaku' ? 'is-message' : `is-${ev.type}`
+  const rowClass = [
+    'danmaku-item',
+    typeClass,
+    feedStyle ? 'is-feed' : '',
+    isAnchor ? 'is-anchor' : '',
+    ev.isAdmin ? 'is-admin' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
   // 订阅图册：主进程推来新图册时（登录后 / 进房间后）这一行要重新画，
   // 否则早先渲染出来的那几条会一直停在「[表情名]」文字上
   const book = useEmoticons()
   return (
-    <div className="danmaku-item">
+    <div className={rowClass}>
       {showFace && <UserAvatar src={ev.face} name={name} uid={ev.uid} />}
       <div className="danmaku-body">
         <div className="danmaku-head">

@@ -478,6 +478,7 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
                       ev={e}
                       anchorUid={Number(config?.room?.anchorUid) || 0}
                       showFace={showFaces}
+                      feedStyle={config?.overlay?.feedStyle === true}
                     />
                   ))
                 )}

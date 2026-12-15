@@ -18,6 +18,8 @@ export interface LiveEvent {
   medal?: { name: string; level: number; anchorName: string; color: number } | null
   level?: number
   isAdmin?: boolean
+  /** 是否是当前直播间主播。主进程补上，OBS 叠加层也靠它显示「主播」标记 */
+  isAnchor?: boolean
   color?: number
   giftName?: string
   num?: number
@@ -126,6 +128,8 @@ export interface AppConfig {
     showMedal: boolean
     showGift: boolean
     showSuperchat: boolean
+    /** 信息流样式：普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片。默认关闭 */
+    feedStyle?: boolean
     showMusic?: boolean
     musicPos?: string
     musicQueueCount?: number

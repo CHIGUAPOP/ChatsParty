@@ -135,6 +135,18 @@ export default function AppearancePage({ config, patch, notify }: Props) {
         </Row>
         {gpuPending && <div className="row__hint">已打开，重启应用后才会换成 GPU 渲染</div>}
       </SettingsGroup>
+
+      <SettingsGroup icon="chat" title="弹幕呈现">
+        <Row
+          label="信息流样式"
+          hint="普通弹幕用轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片；同步作用于主界面、弹幕浮窗和 OBS 叠加层，关闭时保持当前样式"
+        >
+          <Switch
+            value={config.overlay?.feedStyle === true}
+            onChange={(v) => patch({ overlay: { feedStyle: v } })}
+          />
+        </Row>
+      </SettingsGroup>
     </div>
   )
 }

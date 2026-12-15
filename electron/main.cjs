@@ -1613,7 +1613,14 @@ function onLiveEvent(ev) {
 }
 
 function dispatchEvent(ev) {
-  const enriched = { ...ev, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }
+  // 是否主播在这里统一判定：主界面、浮窗、OBS 叠加层都必须显示同一套身份标记。
+  // 主播只能在连接房间之后才知道，所以不能指望事件包自己带这个字段。
+  const anchorUid = Number(store.get()?.room?.anchorUid) || 0
+  const enriched = {
+    ...ev,
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    isAnchor: anchorUid > 0 && Number(ev.uid) === anchorUid,
+  }
   if (enriched.face) ensureFace(enriched.face)
   send('live:event', enriched)
   if (overlay) overlay.broadcast('event', enriched)

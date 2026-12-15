@@ -317,7 +317,7 @@ export default function OverlayPage({ config, patch, notify }: Props) {
 
         <div className="obs-preview" style={{ marginTop: 4 }}>
           <span className="obs-preview__tag">效果预览</span>
-          <DanmakuPreview pos={o.danmakuPos} />
+          <DanmakuPreview pos={o.danmakuPos} feed={o.feedStyle === true} />
         </div>
 
         <Row label="显示头像">
@@ -572,6 +572,15 @@ export default function OverlayPage({ config, patch, notify }: Props) {
               placeholder=".cp-item { font-size: 20px; }"
             />
           </div>
+          <Row
+            label="信息流样式"
+            hint="普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片；主界面、弹幕浮窗和叠加层同步生效"
+          >
+            <Switch
+              value={o.feedStyle === true}
+              onChange={(v) => patch({ overlay: { feedStyle: v } })}
+            />
+          </Row>
         </SettingsGroup>
       </Collapsible>
     </div>
