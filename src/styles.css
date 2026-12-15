@@ -6545,29 +6545,29 @@ body {
 }
 
 .danmaku-item.is-feed.is-gift {
-  background: #6f4a1d;
+  background: rgba(111, 74, 29, var(--cp-card-opacity, 1));
 }
 
 .danmaku-item.is-feed.is-superchat {
-  background: #39306f;
+  background: rgba(57, 48, 111, var(--cp-card-opacity, 1));
 }
 
 .danmaku-item.is-feed.is-guard {
-  background: #6e2730;
+  background: rgba(110, 39, 48, var(--cp-card-opacity, 1));
 }
 
 .danmaku-item.is-feed.is-gift:hover,
 .danmaku-item.is-feed.is-superchat:hover,
 .danmaku-item.is-feed.is-guard:hover {
-  background: #6f4a1d;
+  background: rgba(111, 74, 29, var(--cp-card-opacity, 1));
 }
 
 .danmaku-item.is-feed.is-superchat:hover {
-  background: #39306f;
+  background: rgba(57, 48, 111, var(--cp-card-opacity, 1));
 }
 
 .danmaku-item.is-feed.is-guard:hover {
-  background: #6e2730;
+  background: rgba(110, 39, 48, var(--cp-card-opacity, 1));
 }
 
 .danmaku-item.is-feed.is-gift .avatar,

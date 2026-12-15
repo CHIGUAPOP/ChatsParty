@@ -130,6 +130,8 @@ export interface AppConfig {
     showSuperchat: boolean
     /** 信息流样式：普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片。默认关闭 */
     feedStyle?: boolean
+    /** 卡片背景透明度（20–100，百分比）。100 = 当前设计 */
+    cardOpacity?: number
     showMusic?: boolean
     musicPos?: string
     musicQueueCount?: number

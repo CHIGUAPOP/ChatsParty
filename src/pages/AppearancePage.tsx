@@ -1,7 +1,7 @@
 import React from 'react'
 import { api, AppConfig } from '../lib/api'
 import { PRESET_SEEDS } from '../lib/theme'
-import { Button, ButtonGroup, M3eField, Row, SettingsGroup, Switch } from '../components/ui'
+import { Button, ButtonGroup, M3eField, Row, SettingsGroup, Slider, Switch } from '../components/ui'
 
 interface Props {
   config: AppConfig
@@ -145,6 +145,18 @@ export default function AppearancePage({ config, patch, notify }: Props) {
             value={config.overlay?.feedStyle === true}
             onChange={(v) => patch({ overlay: { feedStyle: v } })}
           />
+        </Row>
+        <Row label="卡片透明度" hint="100% 为当前设计；越低卡片背景越透明，文字和头像不受影响">
+          <div style={{ width: 220 }}>
+            <Slider
+              value={config.overlay?.cardOpacity ?? 100}
+              min={20}
+              max={100}
+              step={5}
+              onChange={(v) => patch({ overlay: { cardOpacity: v } })}
+              suffix="%"
+            />
+          </div>
         </Row>
       </SettingsGroup>
     </div>

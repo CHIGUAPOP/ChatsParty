@@ -114,6 +114,16 @@ export function applyThemeConfig(t: ThemeConfigLike | undefined) {
   applyMotion(t?.motion === 'standard' ? 'standard' : 'expressive')
 }
 
+/**
+ * 弹幕卡片背景透明度：配置里是 20–100 的百分比，CSS 里当 0.2–1 的 alpha 用。
+ * 只影响卡片背景，文字与头像保持原样。默认 100 = 当前设计。
+ */
+export function applyCardOpacity(value: unknown) {
+  const n = Number(value)
+  const alpha = Number.isFinite(n) ? Math.max(0.2, Math.min(1, n / 100)) : 1
+  document.documentElement.style.setProperty('--cp-card-opacity', String(alpha))
+}
+
 /** 从种子色生成一排 tonal 色板，供调色面板挑选 */
 export function tonalRamp(seed: string, tones: number[] = [95, 90, 80, 70, 60, 50, 40, 30, 20, 10]): string[] {
   let safeSeed = seed

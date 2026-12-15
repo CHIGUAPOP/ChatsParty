@@ -13,7 +13,7 @@ import {
 } from '../lib/api'
 import { MusicPlayerProvider } from '../lib/music-engine'
 import { setResolvedFace } from '../lib/faces'
-import { applyThemeConfig } from '../lib/theme'
+import { applyCardOpacity, applyThemeConfig } from '../lib/theme'
 import { useEmoticonBookSync } from '../lib/emoticons'
 import { Icon, Slider, Snackbar, Switch, useDraftInput } from '../components/ui'
 import ViewersList from '../components/ViewersList'
@@ -101,8 +101,10 @@ export default function FloatShell({ panel }: { panel: FloatPanel }) {
 
   // 浮窗也要跟着主题走：配色与动效方案都刷一遍
   React.useEffect(() => {
-    if (config) applyThemeConfig(config.theme)
-  }, [config?.theme?.seed, config?.theme?.mode, config?.theme?.motion])
+    if (!config) return
+    applyThemeConfig(config.theme)
+    applyCardOpacity(config.overlay?.cardOpacity)
+  }, [config?.theme?.seed, config?.theme?.mode, config?.theme?.motion, config?.overlay?.cardOpacity])
 
   const endDrag = React.useCallback(() => {
     setDragging(false)

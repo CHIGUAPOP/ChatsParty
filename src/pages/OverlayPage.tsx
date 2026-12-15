@@ -581,6 +581,18 @@ export default function OverlayPage({ config, patch, notify }: Props) {
               onChange={(v) => patch({ overlay: { feedStyle: v } })}
             />
           </Row>
+          <Row label="卡片透明度" hint="100% 为当前设计；越低卡片背景越透明，文字和头像不受影响">
+            <div style={{ width: 220 }}>
+              <Slider
+                value={o.cardOpacity ?? 100}
+                min={20}
+                max={100}
+                step={5}
+                onChange={(v) => patch({ overlay: { cardOpacity: v } })}
+                suffix="%"
+              />
+            </div>
+          </Row>
         </SettingsGroup>
       </Collapsible>
     </div>

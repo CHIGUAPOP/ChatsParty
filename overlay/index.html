@@ -70,7 +70,7 @@
         max-width: calc(460 * var(--cp-u));
         padding: calc(10 * var(--cp-u)) calc(14 * var(--cp-u));
         border-radius: calc(14 * var(--cp-u));
-        background: rgba(18, 18, 22, 0.62);
+        background: rgba(18, 18, 22, calc(0.62 * var(--cp-card-opacity, 1)));
         backdrop-filter: blur(calc(6 * var(--cp-u)));
         -webkit-backdrop-filter: blur(calc(6 * var(--cp-u)));
         color: #f4f2f6;
@@ -102,14 +102,14 @@
       }
 
       .cp-item.is-gift {
-        background: rgba(96, 62, 24, 0.66);
+        background: rgba(96, 62, 24, calc(0.66 * var(--cp-card-opacity, 1)));
       }
       .cp-item.is-superchat {
-        background: rgba(58, 40, 96, 0.72);
+        background: rgba(58, 40, 96, calc(0.72 * var(--cp-card-opacity, 1)));
         border-left: calc(3 * var(--cp-u)) solid var(--cp-accent);
       }
       .cp-item.is-guard {
-        background: rgba(114, 30, 30, 0.66);
+        background: rgba(114, 30, 30, calc(0.66 * var(--cp-card-opacity, 1)));
       }
 
       .cp-face {
@@ -1135,15 +1135,15 @@
       }
 
       #app.is-feed .cp-item.is-gift {
-        background: #6f4a1d;
+        background: rgba(111, 74, 29, var(--cp-card-opacity, 1));
       }
 
       #app.is-feed .cp-item.is-superchat {
-        background: #39306f;
+        background: rgba(57, 48, 111, var(--cp-card-opacity, 1));
       }
 
       #app.is-feed .cp-item.is-guard {
-        background: #6e2730;
+        background: rgba(110, 39, 48, var(--cp-card-opacity, 1));
       }
 
       #app.is-feed .cp-item.is-gift .cp-face,
@@ -1253,6 +1253,8 @@
         // 信息流样式：普通弹幕轻量行内排版，礼物 / 醒目留言 / 上舰用强调卡片。
         // 默认关闭；打开后和主界面、弹幕浮窗使用同一套内容与版式（只按比例缩放）
         feedStyle: false,
+        // 卡片背景透明度（20–100，百分比）。100 = 当前设计；只影响背景，不影响文字和头像
+        cardOpacity: 100,
         showMusic: true,
         musicPos: 'tl',
         musicQueueCount: 3,
@@ -1409,6 +1411,9 @@
         uiScale = ui
         root.style.setProperty('--cp-u', ui + 'px')
         root.style.setProperty('--cp-fs', ui * ratio(cfg.fontSize) + 'px')
+        const cardN = Number(cfg.cardOpacity)
+        const cardA = Number.isFinite(cardN) ? Math.max(0.2, Math.min(1, cardN / 100)) : 1
+        root.style.setProperty('--cp-card-opacity', String(cardA))
         customStyle.textContent = cfg.customCss || ''
         app.classList.toggle('is-feed', cfg.feedStyle === true)
         for (const item of app.querySelectorAll('.cp-item')) {
