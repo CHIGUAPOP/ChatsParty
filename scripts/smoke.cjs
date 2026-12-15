@@ -5133,6 +5133,13 @@ function testNet() {
   ok('超时错误翻译成人话', /代理/.test(t.message) && /api\.fish\.audio/.test(t.message), t.message)
   const d = net.describeNetError(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }), 'https://x.test/a')
   ok('DNS 错误单独识别', /解析失败/.test(d.message), d.message)
+  const closed = net.describeNetError(new Error('net::ERR_CONNECTION_CLOSED'), 'https://api.fish.audio/model')
+  ok(
+    '代理掐断连接翻译成人话（不再露英文原文）',
+    /掐断/.test(closed.message) && /代理/.test(closed.message) && !/ERR_CONNECTION_CLOSED/.test(closed.message),
+    closed.message,
+  )
+  ok('连接被掐断算平台临时抽风（值得换备用嗓子）', closed.netKind === 'timeout', closed.netKind)
   ok('已翻译过的不重复套壳', net.describeNetError(t, 'https://api.fish.audio/model') === t)
 
   // 音频是二进制，网络层必须原样透传，不能按 utf8 转一道（转了就废）

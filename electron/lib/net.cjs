@@ -78,6 +78,14 @@ function describeNetError(err, url) {
       NET_KIND.TIMEOUT,
     )
   }
+  if (/ERR_CONNECTION_CLOSED|ECONNABORTED/i.test(raw)) {
+    // 连接建起来了却被对方直接掐掉 —— 走代理时最常见的是代理节点把连接断了，
+    // 不是平台挂了，也不是 Key 的问题（Key 错会回 401，不会断连接）。
+    return wrap(
+      `${host} 连接被中途掐断：多半是代理那边断的。确认代理软件正在运行、换个节点再试；不开代理的话这个平台在国内本来就连不上。`,
+      NET_KIND.TIMEOUT,
+    )
+  }
   if (/ERR_NAME_NOT_RESOLVED|ENOTFOUND|getaddrinfo/i.test(raw)) {
     return wrap(`${host} 域名解析失败，检查网络或 DNS 设置。`, NET_KIND.DNS)
   }
