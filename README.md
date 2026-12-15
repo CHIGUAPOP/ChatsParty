@@ -2,7 +2,7 @@
 
 > B 站直播弹幕姬 · 弹幕 TTS 语音播报 · 观众自助音色 · 点歌 / B 站视频 · OBS 叠加层 · 桌面浮窗
 
-当前版本：**1.3.6**（见 [package.json](package.json)）
+当前版本：**1.3.7**（见 [package.json](package.json)）
 
 技术栈：Electron 33 + React 18 + TypeScript + Vite 6 + Material 3 Expressive 样式体系
 
@@ -150,7 +150,7 @@ chatsparty/
 ├─ src/                 React 渲染层（页面、组件、样式、音乐引擎、主题）
 ├─ overlay/             自包含的 OBS 叠加层页面（index.html）
 ├─ scripts/             启动 / 停止 / 发布 / 打包校验 / 冒烟测试 / E2E / 截图审计脚本
-├─ release-notes/       各版本正式更新说明（v1.1.0 ~ v1.3.6）
+├─ release-notes/       各版本正式更新说明（v1.1.0 ~ v1.3.7）
 ├─ build/               打包图标资源（icon.ico / icon.png）
 ├─ docs/                本说明、工作区目录说明、GitHub 提交步骤
 ├─ release/             打包产物（已 .gitignore，不入库）
