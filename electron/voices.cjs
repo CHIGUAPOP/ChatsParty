@@ -12,6 +12,7 @@
  */
 
 const { PROVIDERS } = require('./tts.cjs')
+const { pickRandomStyle } = require('./voice-styles.cjs')
 const edge = require('./tts-edge.cjs')
 const sapi = require('./tts-sapi.cjs')
 const { httpJson, describeNetError, describeHttpError, resolveMode } = require('./lib/net.cjs')
@@ -439,6 +440,39 @@ function makeDesignProfile({ ownerUid, ownerName, prompt, tts, rawPrompt = '', e
   }
 }
 
+/**
+ * 给第一次被朗读的观众抽的随机 MiMo 音色。
+ *
+ * 它和观众自己发的「#设计」是同一种档案（mimoMode: 'design'，没有可持久化的
+ * voice id，每句都要把 designPrompt 当 user 消息发给 voicedesign），区别只在
+ * 描述不是观众写的，而是 voice-styles.cjs 里 35 条预设之一，并且打上
+ * randomVoice 标记 —— 管理音色面板据此筛选「随机音色」的使用者。
+ */
+function makeRandomVoiceProfile({ ownerUid, ownerName, style, tts }) {
+  if (!style || !style.prompt) throw new Error('随机音色缺少文字描述')
+  // 无论全局默认朗读是什么平台，随机音色始终走 MiMo。baseUrl 沿用朗读页里
+  // MiMo 的地址；只有当前提供方就是 MiMo 时才拿 tts.baseUrl，别把 Fish 的中转
+  // 地址错写成 MiMo 的（那家协议不一样）。
+  const baseUrl =
+    tts && tts.provider === 'mimo' && String(tts.baseUrl || '').trim()
+      ? String(tts.baseUrl).trim()
+      : PROVIDERS.mimo.baseUrl
+  const p = makeDesignProfile({
+    ownerUid,
+    ownerName,
+    prompt: style.prompt,
+    rawPrompt: '',
+    tts: { ...(tts || {}), baseUrl },
+  })
+  return {
+    ...p,
+    name: style.name,
+    voiceHint: `随机音色 · ${style.name}`,
+    randomVoice: true,
+    randomStyleId: style.id,
+  }
+}
+
 /* ------------------------------ 库内查找 ------------------------------ */
 
 function scoreProfile(p, kw) {
@@ -492,6 +526,8 @@ module.exports = {
   designQuota,
   profileFromVoice,
   makeDesignProfile,
+  makeRandomVoiceProfile,
+  pickRandomStyle,
   searchProfiles,
   findByName,
   ownerLabel,

@@ -662,6 +662,11 @@ export default function VoicesPage({ config, patch, notify }: Props) {
   const set = (k: string, val: unknown) => patch({ voicePolicy: { [k]: val } })
 
   const boundCount = Object.keys(bindings).length
+  const randomIds = new Set(library.filter((v) => v.randomVoice).map((v) => v.id))
+  const randomCount = randomIds.size
+  const randomUserCount = Object.values(bindings).filter((pid) => randomIds.has(pid)).length
+  const randomOn = p.randomVoiceOnFirstSpeak !== false
+  const randomReady = config.tts?.provider === 'mimo' && Boolean(String(config.tts?.apiKey || '').trim())
 
   return (
     <div className="section page-cols">
@@ -850,10 +855,40 @@ export default function VoicesPage({ config, patch, notify }: Props) {
             <span className="voice-summary__num">{library.length}</span> 个音色 · 
             <span className="voice-summary__num">{boundCount}</span> 人在用 · 
             <span className="voice-summary__num">{library.filter((v) => v.enabled === false).length}</span> 个已停用
+            {randomCount > 0 ? (
+              <> · <span className="voice-summary__num">{randomUserCount}</span> 位随机音色使用者</>
+            ) : null}
           </div>
           <div className="row__hint" style={{ fontSize: 12 }}>
             搜到音色点「注册」加进库里；批量启用、停用、解绑、删除用右上角「管理音色」。
           </div>
+        </div>
+      </SettingsGroup>
+
+      <SettingsGroup
+        icon="shuffle"
+        title="首次发言随机音色"
+        desc="没绑定音色的观众第一次被朗读时，从 35 种 MiMo 文字设计音色里随机抽一种：先建档、绑定，再用它念这条弹幕。"
+      >
+        <Row
+          label="给首次发言的观众随机分配 MiMo 音色"
+          hint="已有音色的人（包括被停用的）不会被动到；主播和本机登录账号不参与"
+        >
+          <Switch value={randomOn} onChange={(v) => set('randomVoiceOnFirstSpeak', v)} />
+        </Row>
+        {!randomOn ? null : !randomReady ? (
+          <div className="tip tip--warn" style={{ marginBottom: 6 }}>
+            随机音色还不会生效：到「朗读」页把提供方选成“小米 MiMo”并填好 API Key。
+          </div>
+        ) : !p.enabled ? (
+          <div className="tip tip--warn" style={{ marginBottom: 6 }}>
+            随机音色还不会生效：下面的「启用弹幕音色命令」总开关当前是关的。
+          </div>
+        ) : null}
+        <div className="row__hint">
+          35 种描述涵盖不同年龄、性别、质感和语速（清栀、暖柚、墨言、青川、阿岳……）；前 35 位尽量一人一种，不撞声。
+          已为 <b>{randomUserCount}</b> 位观众分配、库里有 <b>{randomCount}</b> 条随机音色；
+          点上方「管理音色」再选「随机音色」可只看这些人。
         </div>
       </SettingsGroup>
 

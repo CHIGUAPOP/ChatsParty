@@ -36,7 +36,8 @@
     "start": "electron .",
     "shots": "electron scripts/shots.cjs",
     "audit": "electron scripts/audit-ui.cjs",
-    "e2e:viewers": "electron scripts/e2e-viewers.cjs"
+    "e2e:viewers": "electron scripts/e2e-viewers.cjs",
+    "e2e:randomvoice": "electron scripts/e2e-random-voice.cjs"
   },
   "dependencies": {
     "@m3e/react": "^2.14.1",

@@ -251,6 +251,8 @@ export interface AppConfig {
     cooldownMs: number
     replyInChat: boolean
     fallbackToDefault: boolean
+    /** 第一次朗读没绑定音色的观众时，随机给一种 MiMo 文字设计音色（默认开） */
+    randomVoiceOnFirstSpeak: boolean
   }
   music: {
     enabled: boolean
@@ -557,6 +559,13 @@ export interface VoiceProfile {
   stylePrompt?: string
   mimoMode?: 'preset' | 'design' | 'clone'
   designPrompt?: string
+  /** 观众发 #设计 时的原话 / 扩写标记 */
+  rawPrompt?: string
+  expanded?: boolean
+  /** 首次发言自动分配的随机 MiMo 音色 */
+  randomVoice?: boolean
+  /** 抽中的预设描述 id（voice-styles.cjs），同一种尽量不重复分给两个人 */
+  randomStyleId?: string
   cloneFile?: string
   createdAt?: number
 }

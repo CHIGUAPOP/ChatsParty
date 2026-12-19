@@ -1541,6 +1541,50 @@ async function testVoices() {
   const agg = await V.searchEverywhere(['mimo', 'fish'], { keyword: '冰糖', limit: 5, cfg: {} })
   ok('聚合搜索跨平台汇总', agg.ok && agg.voices.some((v) => v.source === 'mimo') && Array.isArray(agg.errors), JSON.stringify(agg.voices))
 
+  console.log('\n[8c] 首次发言随机 MiMo 音色')
+  const S = require('../electron/voice-styles.cjs')
+  ok('准备了 35 种音色描述', S.STYLES.length === 35, S.STYLES.length)
+  ok('id 和名字都不重复', new Set(S.STYLES.map((x) => x.id)).size === 35 && new Set(S.STYLES.map((x) => x.name)).size === 35)
+  ok(
+    '每条描述都有性别年龄与声音质感',
+    S.STYLES.every((x) => /女|男|少年|少女|先生/.test(x.prompt) && /岁|出头|几岁/.test(x.prompt)),
+  )
+  ok('每条都写清语速节奏和情绪底色', S.STYLES.every((x) => x.prompt.includes('语速') && x.prompt.length >= 40 && x.prompt.length <= 120))
+  ok('没有混响 / EQ 这类似后期处理词', S.STYLES.every((x) => !/混响|回声|均衡器|压缩器|EQ/.test(x.prompt)))
+  ok('空库按随机数取第一个', S.pickRandomStyle([], () => 0).id === S.STYLES[0].id)
+  ok('抽过的就换下一种（前 35 位不撞声）', S.pickRandomStyle([{ randomStyleId: S.STYLES[0].id }], () => 0).id === S.STYLES[1].id)
+  const seen = new Set()
+  const fakeLib = []
+  for (let i = 0; i < 35; i++) {
+    const pick = S.pickRandomStyle(fakeLib, () => 0)
+    seen.add(pick.id)
+    fakeLib.push({ randomStyleId: pick.id })
+  }
+  ok('连续抽 35 次刚好覆盖 35 种', seen.size === 35, seen.size)
+  ok('全用过后还能继续随机抽', S.pickRandomStyle(fakeLib, () => 0.999999).id === S.STYLES[34].id)
+
+  const rp = V.makeRandomVoiceProfile({
+    ownerUid: 42,
+    ownerName: '小明',
+    style: S.STYLES[0],
+    tts: { provider: 'mimo', baseUrl: 'https://api.xiaomimimo.com/v1', apiKey: 'sk-test', speed: 1 },
+  })
+  ok('随机音色是 voicedesign 档案', rp.model === 'mimo-v2.5-tts-voicedesign' && rp.mimoMode === 'design', rp.model)
+  ok('描述来自固定音色池', rp.designPrompt === S.STYLES[0].prompt && rp.designPrompt.length > 0)
+  ok('随机档案带可筛选的标记', rp.randomVoice === true && rp.randomStyleId === S.STYLES[0].id)
+  ok('随机档案归到该观众名下', rp.owner === 'audience' && rp.ownerUid === 42 && rp.ownerName === '小明')
+  ok('随机档案不填平台预置音色名', rp.voice === '' && rp.name === S.STYLES[0].name)
+  const rp2 = V.makeRandomVoiceProfile({ ownerUid: 43, ownerName: '小红', style: S.STYLES[1], tts: { provider: 'fish', baseUrl: 'https://api.fish.audio' } })
+  ok('默认不是 MiMo 时仍落到 MiMo 的接口地址', rp2.baseUrl === 'https://api.xiaomimimo.com/v1', rp2.baseUrl)
+  ok('默认开关开启随机音色', require('../electron/store.cjs').DEFAULTS.voicePolicy.randomVoiceOnFirstSpeak === true)
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8')
+  ok('只在确实要进播报队列后才建档', /if \(!profile && ev\.type === 'danmaku'\) profile = assignRandomVoiceOnFirstSpeak\(ev, t\)/.test(mainSrc))
+  ok('已有绑定的观众直接跳过', /if \(boundProfileOf\(uid\)\) return null/.test(mainSrc))
+  ok('不是 MiMo 或没 Key 不抽', /t\?\.provider !== 'mimo' \|\| !String\(t\?\.apiKey \|\| ''\)\.trim\(\)\) return null/.test(mainSrc))
+  const vmgr = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'VoiceManager.tsx'), 'utf8')
+  ok('管理音色里有「随机音色」筛选', /\{ key: 'random', label: '随机音色' \}/.test(vmgr) && /filter === 'random'\) return isRandomVoice/.test(vmgr))
+  ok('音色页有随机音色开关', /randomVoiceOnFirstSpeak/.test(fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'VoicesPage.tsx'), 'utf8')))
+
   console.log('\n[9] TTS 协议分支（mock 网络）')
   await mockTts()
 
@@ -5915,7 +5959,8 @@ function checkVoiceManager() {
   ok('批量解绑', /batchUnbind/.test(panel) && /api\.voices\.unbind/.test(panel))
   ok('批量删除', /batchDelete/.test(panel) && /api\.voices\.remove/.test(panel))
   ok('删除要点两下（先变成确认删除）', /confirmBatch/.test(panel) && /确认删除/.test(panel))
-  ok('四种筛选（全部 / 有人用 / 没人用 / 已停用）', /有人用/.test(panel) && /没人用/.test(panel) && /已停用/.test(panel))
+  ok('五种筛选（全部 / 有人用 / 没人用 / 已停用 / 随机音色）', /有人用/.test(panel) && /没人用/.test(panel) && /已停用/.test(panel) && /随机音色/.test(panel))
+  ok('随机音色行带标记，可筛选出首次发言的使用者', /isRandomVoice\(v\)/.test(panel) && /vmodal__tag is-random/.test(panel) && /为 \$\{v\.ownerName\} 生成/.test(panel))
   ok('Esc 能关掉面板', /key === 'Escape'/.test(panel))
   ok('每条能试听', /api\.voices\.test/.test(panel))
   ok('能设为全局默认', /api\.voices\.useAsDefault/.test(panel))

@@ -28,14 +28,18 @@ const SOURCE_LABEL: Record<string, string> = {
   system: '系统语音',
 }
 
-type FilterKey = 'all' | 'used' | 'idle' | 'off'
+type FilterKey = 'all' | 'used' | 'idle' | 'off' | 'random'
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'used', label: '有人用' },
   { key: 'idle', label: '没人用' },
   { key: 'off', label: '已停用' },
+  { key: 'random', label: '随机音色' },
 ]
+
+/** 首次发言自动分配的随机 MiMo 音色（打有 randomVoice 标记） */
+const isRandomVoice = (v: VoiceProfile) => v.randomVoice === true
 
 /**
  * 搜索用的文本：名字、音色 id、平台、模型、归属人一起找。
@@ -50,6 +54,8 @@ function haystack(v: VoiceProfile) {
     v.model || '',
     v.ownerName || '',
     v.voiceHint || '',
+    v.designPrompt || '',
+    isRandomVoice(v) ? '随机音色' : '',
   ]
     .join(' ')
     .toLowerCase()
@@ -126,11 +132,13 @@ export default function VoiceManager({
   const counts = React.useMemo(() => {
     let used = 0
     let off = 0
+    let random = 0
     for (const v of searched) {
       if ((usersBy.get(v.id) || []).length > 0) used++
       if (v.enabled === false) off++
+      if (isRandomVoice(v)) random++
     }
-    return { all: searched.length, used, idle: searched.length - used - off, off }
+    return { all: searched.length, used, idle: searched.length - used - off, off, random }
   }, [searched, usersBy])
 
   const filtered = React.useMemo(
@@ -140,6 +148,7 @@ export default function VoiceManager({
         if (filter === 'used') return used
         if (filter === 'idle') return !used && v.enabled !== false
         if (filter === 'off') return v.enabled === false
+        if (filter === 'random') return isRandomVoice(v)
         return true
       }),
     [searched, filter, usersBy],
@@ -418,7 +427,13 @@ export default function VoiceManager({
                     ) : (
                       <div className="vmodal__name" title={v.name}>
                         <span className="vmodal__nametext">{v.name}</span>
-                        {v.mimoMode === 'design' ? <span className="vmodal__tag">文字设计</span> : null}
+                        {isRandomVoice(v) ? (
+                          <span className="vmodal__tag is-random" title={v.designPrompt || '随机 MiMo 文字设计音色'}>
+                            随机音色
+                          </span>
+                        ) : v.mimoMode === 'design' ? (
+                          <span className="vmodal__tag">文字设计</span>
+                        ) : null}
                         {isDefault(v) ? <span className="vmodal__tag is-default">默认</span> : null}
                       </div>
                     )}
@@ -426,6 +441,7 @@ export default function VoiceManager({
                       {SOURCE_LABEL[v.platform] || v.platform}
                       {v.voice ? ` · ${v.voice}` : ''}
                       {users.length ? ` · ${users.length} 人使用中` : ' · 没人用'}
+                      {v.ownerName ? ` · 为 ${v.ownerName} 生成` : ''}
                     </div>
                     {modelsOf(v.platform).length > 0 ? (
                       editingModel === v.id ? (

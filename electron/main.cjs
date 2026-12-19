@@ -1838,12 +1838,61 @@ function rememberFishModel(usedCfg, audio) {
   log?.warn(`[fish] ${usedCfg.model} 被拒，已自动改用 ${audio.model} 并记录到配置`)
 }
 
+/** 绑定指向的那条档案（不管有没有启用）。「已经有音色了」按这条算。 */
+function boundProfileOf(uid) {
+  const cfg = store.get()
+  if (uid == null) return null
+  const pid = cfg.voiceBindings?.[uid] || cfg.voiceBindings?.[String(uid)]
+  if (!pid) return null
+  return (cfg.voiceLibrary || []).find((p) => p.id === pid) || null
+}
+
 function currentProfileOf(uid) {
   const cfg = store.get()
   if (!cfg.voicePolicy?.enabled || uid == null) return null
-  const pid = cfg.voiceBindings?.[uid] || cfg.voiceBindings?.[String(uid)]
-  if (!pid) return null
-  return (cfg.voiceLibrary || []).find((p) => p.id === pid && p.enabled !== false) || null
+  const p = boundProfileOf(uid)
+  return p && p.enabled !== false ? p : null
+}
+
+/**
+ * 第一次要朗读某个观众时，从 35 种 MiMo 文字设计音色里随机给一种。
+ *
+ * 只有同时满足下面这些才会动手（任何一条不满足都静默跳过，不影响这条弹幕正常朗读）：
+ *  - 「观众音色」总开关和「首次发言随机音色」都开着；
+ *  - 被朗读的是普通弹幕（礼物 / 上舰 / SC / 进场不算「发言」）；
+ *  - 默认朗读提供方是小米 MiMo 且填了 Key —— 随机音色用的就是这把 Key；
+ *  - 这位观众还没有任何绑定档案。已经有音色的（包括被停用的、别人手动给的）
+ *    一律不碰；主播 / 本机登录账号自己发言也不会抽。
+ *
+ * 必须在「这条弹幕确实要进播报队列」之后调用 —— 被屏蔽词 / 冷却 / 空白文本拦下
+ * 的那条不该白白占掉一种音色。
+ */
+function assignRandomVoiceOnFirstSpeak(ev, t) {
+  const cfg = store.get()
+  const policy = cfg.voicePolicy || {}
+  if (!policy.enabled || policy.randomVoiceOnFirstSpeak === false) return null
+  if (!ev || ev.type !== 'danmaku') return null
+  const uid = ev.uid
+  if (!Number(uid)) return null
+  if (t?.provider !== 'mimo' || !String(t?.apiKey || '').trim()) return null
+  if (privilegedUids().has(Number(uid))) return null
+  if (boundProfileOf(uid)) return null
+
+  const library = cfg.voiceLibrary || []
+  const style = V.pickRandomStyle(library)
+  const p = V.makeRandomVoiceProfile({
+    ownerUid: Number(uid),
+    ownerName: ev.username || '观众',
+    style,
+    tts: t,
+  })
+  store.patch({
+    voiceLibrary: [...library, p],
+    voiceBindings: { ...(cfg.voiceBindings || {}), [uid]: p.id },
+  })
+  sendLibraryChanged()
+  log?.info('[voices] 随机音色', `uid ${uid}`, `${ev.username || '观众'} → ${p.name}(${style.id})`)
+  return p
 }
 
 /** 同一个平台的同一个音色只留一条档案，不同观众共用 */
@@ -2567,7 +2616,7 @@ function maybeSpeak(ev, { skipMusic = false } = {}) {
   }
 
   // 绑了音色的人走他的平台，没绑的回落全局默认
-  const profile = policy.enabled ? currentProfileOf(ev.uid) : null
+  let profile = policy.enabled ? currentProfileOf(ev.uid) : null
 
   let text = buildSpeechText(ev, t)
   if (!text) return
@@ -2592,6 +2641,10 @@ function maybeSpeak(ev, { skipMusic = false } = {}) {
     if (now - last < Number(t.perUserCooldownMs)) return
     userLastSpeak.set(ev.uid, now)
   }
+
+  // 确实要念了：没绑定音色的观众，在第一次被朗读时随机抽一种 MiMo 音色并绑定。
+  // 放在种种「不进队列就 return」之后，别让一次被冷却拦下的发言白占一个音色。
+  if (!profile && ev.type === 'danmaku') profile = assignRandomVoiceOnFirstSpeak(ev, t)
 
   if (speech.queue.length > 24) speech.queue.shift()
   speech.queue.push({

@@ -317,6 +317,12 @@ const DEFAULTS = {
     cooldownMs: 5000,
     replyInChat: true,
     fallbackToDefault: true,
+    /**
+     * 第一次要朗读没绑定音色的观众时，从 35 种 MiMo 文字设计音色里随机抽一种，
+     * 建档并绑定，再用它朗读。已有音色的人不受影响。
+     * 需要「观众音色」总开关打开、默认朗读提供方是小米 MiMo 并填了 Key。
+     */
+    randomVoiceOnFirstSpeak: true,
   },
   /**
    * 弹幕指令叫法。改这里就能改观众发什么词触发，不用改代码。
