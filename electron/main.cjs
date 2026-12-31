@@ -10,7 +10,20 @@ const { BilibiliAPI } = require('./bilibili/api.cjs')
 const BVIDEO = require('./bilibili/video.cjs')
 const { QrLogin, collectCredentials } = require('./bilibili/auth.cjs')
 const { LiveClient } = require('./bilibili/live.cjs')
-const { PROVIDERS, synthesize, listVoices, listAudioModels, mergeAudioModels, probeFish, canFallback, classifyFailure, missingKey } = require('./tts.cjs')
+const {
+  PROVIDERS,
+  synthesize,
+  listVoices,
+  listAudioModels,
+  mergeAudioModels,
+  probeFish,
+  canFallback,
+  classifyFailure,
+  missingKey,
+  fishBase,
+  synthPlaybackRate,
+  isOpenAIRealtimeModel,
+} = require('./tts.cjs')
 /**
  * 真正的合成入口。默认就是 tts.cjs 那份，**只有 e2e 会替换它**（注入超时 / 402），
  * 生产代码一律走 synthesize。
@@ -1719,7 +1732,11 @@ function isPrivileged(ev) {
 function keyForPlatform(platform) {
   const cfg = store.get()
   if (platform === 'fish') return normalizeKey(cfg.platformKeys?.fish)
-  if (platform === 'openai') return normalizeKey(cfg.platformKeys?.openai)
+  if (platform === 'openai') {
+    // 老配置可能只把 OpenAI Key 填在朗读页的 tts.apiKey；只有当前提供方就是 OpenAI 时才回退，
+    // 免得把 MiMo 的 Key 误当成 OpenAI 的。
+    return normalizeKey(cfg.platformKeys?.openai) || (cfg.tts?.provider === 'openai' ? normalizeKey(cfg.tts?.apiKey) : '')
+  }
   return normalizeKey(cfg.tts?.apiKey)
 }
 
@@ -1943,6 +1960,9 @@ function sendLibraryChanged() {
     library: cfg.voiceLibrary || [],
     bindings: cfg.voiceBindings || {},
   })
+  // 音色库也是配置的一部分：注册 / 改名 / 停用 / 删除 / 设为默认之后
+  // 朗读页的下拉和徽标要马上看到新数据，不能等下一次别的操作才刷新。
+  pushConfig()
 }
 
 let replyChain = Promise.resolve()
@@ -2664,13 +2684,23 @@ function ttsCfg(t) {
   return {
     provider: t.provider,
     protocol: t.protocol,
-    baseUrl: cfg.platformBase?.[t.provider] || t.baseUrl,
+    // Fish 的地址两处历史字段（platformBase.fish / tts.baseUrl）都可能存过，
+    // 以 platformBase 为准，并且把旧 UI 误填的 .../v1/tts 收成根地址。
+    baseUrl:
+      t.provider === 'fish'
+        ? fishBase(cfg.platformBase?.fish || t.baseUrl)
+        : cfg.platformBase?.[t.provider] || t.baseUrl,
     // Fish 的密钥只有一把，放在「音色」页的 platformKeys.fish —— 朗读页那个框现在也是它。
     // 老配置可能只把 Fish 密钥填在朗读页（tts.apiKey），那时 platformKeys.fish 是空的，补位用它。
     // 其它提供方反过来：朗读页自己填的优先，没填才用「音色」页那把，
     // 否则在那边保存的 OpenAI Key 对全局默认播报完全不起作用。
     apiKey: t.provider === 'fish' ? keyForPlatform('fish') || t.apiKey : t.apiKey || keyForPlatform(t.provider),
-    model: t.model,
+    // Fish 只有一个全局模型：音色页的 platformModel.fish；空 = 平台免费默认档。
+    // tts.model 是旧朗读页选择器留下的值，store.migrate 已搬进 platformModel，不再参与。
+    model:
+      t.provider === 'fish'
+        ? String(cfg.platformModel?.fish || '').trim() || PROVIDERS.fish?.models?.[0] || 's3-pro-free'
+        : t.model,
     voice: t.voice,
     format: t.format,
     speed,
@@ -2849,6 +2879,28 @@ function leaveFallback() {
 }
 
 /**
+ * OpenAI Realtime 走 WebSocket，而 `ws` 不读 Windows 系统代理 ——
+ * 这里用 Electron 的 resolveProxy 问出和浏览器同一份代理，再交给 tts.cjs 的 ws agent。
+ * 直连 / 没配代理时返回空串。只对 OpenAI 实时模型调用。
+ */
+async function resolveOpenAiWsProxy(cfg) {
+  if (net.resolveMode('openai', cfg) !== 'system') return ''
+  try {
+    const raw = await electronSession.defaultSession.resolveProxy('https://api.openai.com/v1/realtime')
+    const first = String(raw || '')
+      .split(';')
+      .map((x) => x.trim())
+      .filter(Boolean)[0] || ''
+    if (!first || /^DIRECT$/i.test(first)) return ''
+    const m = first.match(/^(PROXY|HTTPS|SOCKS5?|SOCKS4?)\s+(\S+)$/i)
+    if (!m) return ''
+    return `${/^SOCKS/i.test(m[1]) ? 'socks5' : 'http'}://${m[2]}`
+  } catch {
+    return ''
+  }
+}
+
+/**
  * 带缓存的合成。三条会发声的路径（弹幕播报 / 语音测试 / 音色试听）都走这里。
  * 返回 { base64, mime, cached } —— cached 只用于日志和排错，不影响播放逻辑。
  *
@@ -2864,7 +2916,12 @@ async function synthesizeWithCache(cfg, text, style, opts = {}) {
       const hit = ttsCache.get(input)
       if (hit) return { base64: hit.base64, mime: hit.mime, cached: true }
     }
-    const audio = await synthImpl(c, text, style)
+    // 只有 OpenAI 的 Realtime 模型需要 WebSocket 代理；缓存键不含 wsProxy，同配置仍命中。
+    const realC =
+      c && c.provider === 'openai' && isOpenAIRealtimeModel(c.model)
+        ? { ...c, wsProxy: await resolveOpenAiWsProxy(c) }
+        : c
+    const audio = await synthImpl(realC, text, style)
     // Fish 用兜底模型（一般是付费额度没了，自动降级到免费模型）出声时不缓存：
     // 等平台恢复后同一个配置会出「正品」音频，缓存住旧的会让人以为一直没恢复。
     const cachable = Boolean(ttsCache && p.enabled && audio?.base64 && !audio.fallback)
@@ -2981,7 +3038,10 @@ async function runSpeech(item) {
     lastSpeakAt = Date.now()
 
     // 堆了几条就先问一句「这条该多快」—— 倍速只在这一刻定，播到一半不改
-    const rate = speechRate()
+    // 免费 Fish 模型不接受自定义 prosody.speed，语速改在播放端补（与追播倍率相乘）。
+    // 备用嗓子（edge/system）已经在合成时带上了语速，不要再乘一次。
+    const baseRate = audio.fallbackProvider ? 1 : synthPlaybackRate(usedCfg, audio.model || usedCfg.model)
+    const rate = speechRate() * baseRate
     const done = speech.waitPlayback()
     send('tts:play', { ...audio, rate, text: item.text, meta: item.meta, volume: t.volume })
     speech.markPlaying()
@@ -3266,9 +3326,9 @@ function registerIpc() {
    * 试听：用当前配置念一句。
    *
    * payload 可以带 { text, voice }：
-   *   text  —— 「试一句」里写的话，留空就念默认那句；
-   *   voice —— 「试听这个音色」指定的音色，只换音色，别的照当前配置。
-   * 不传就是原来的「测试语音」。
+   *   text  —— 「试听文本」里写的话，留空就念默认那句；
+   *   voice —— 兼容旧调用方：临时覆盖音色，只换音色，别的照当前配置。
+   * 朗读页现在只保留一处试听，统一传 text；voice 参数继续留给 e2e / 旧版界面。
    */
   ipcMain.handle('tts:test', async (_e, payload) => {
     const t = store.get().tts || {}
@@ -3279,8 +3339,14 @@ function registerIpc() {
     const started = Date.now()
     // 这里是「验嗓子」，不是播报：换成别的嗓子就听不出配置到底对不对了
     const audio = await synthesizeWithCache(cfg, text, t.stylePrompt, { allowFallback: false })
-    // 直接播放，省得测完还不知道效果
-    send('tts:play', { ...audio, text: text.slice(0, 20), meta: { type: 'test' }, volume: t.volume })
+    // 直接播放，省得测完还不知道效果；免费 Fish 的自定义语速在播放端补。
+    send('tts:play', {
+      ...audio,
+      rate: synthPlaybackRate(cfg, audio.model || cfg.model),
+      text: text.slice(0, 20),
+      meta: { type: 'test' },
+      volume: t.volume,
+    })
     return { ...audio, latency: Date.now() - started }
   })
 
@@ -3663,20 +3729,25 @@ function registerIpc() {
     }
     const base = isLlm
       ? L.baseFor(cfg)
-      : String(cfg.platformBase?.[id] || '').trim().replace(/\/+$/, '') || V.DEFAULT_BASE[id] || ''
+      : id === 'fish'
+        ? fishBase(
+            String(cfg.platformBase?.fish || '').trim() ||
+              (cfg.tts?.provider === 'fish' ? String(cfg.tts?.baseUrl || '').trim() : '') ||
+              V.DEFAULT_BASE.fish,
+          )
+        : String(cfg.platformBase?.[id] || '').trim().replace(/\/+$/, '') || V.DEFAULT_BASE[id] || ''
     if (!base) return { ok: false, source: id, label, key: info, status: 0, message: '这个平台没有接口地址' }
 
     /**
      * Fish 必须真合成一次才算验过。
-     * 只读接口（/voices、/speech/tts/capabilities）在 Key 不对时也可能给 200，
-     * 于是界面显示「校验通过」，一合成就 401 —— 用户看到的就是「明明认了又不让用」。
-     * 所以这里先查账户接口验身份、再拿两个字的文本真去合成，两步分开报。
+     * 只读接口在 Key 不对时也可能给 200；而钱包接口对只有 TTS 权限的 scoped key
+     * 会回 403 billing:read。所以以真合成出音频为唯一通过标准（钱包只做可选诊断）。
      */
     if (id === 'fish') {
       const probe = await probeFish({
         apiKey: key,
         baseUrl: base,
-        model: cfg.platformModel?.fish || 's2.1-pro-free',
+        model: cfg.platformModel?.fish || PROVIDERS.fish?.models?.[0] || 's3-pro-free',
         // 音色可以不带：这家平台不给 reference_id 也能出声（用默认音色）。
         // 但绑了就顺带一起验，音色 id 失效能当场发现。
         voice: currentFishVoice(cfg),
@@ -3843,7 +3914,11 @@ function registerIpc() {
       designPrompt: p.designPrompt || '',
       cloneFile: p.cloneFile || '',
     }
-    store.patch({ tts: next })
+    // Fish 只有一个全局模型：把这条音色实际用的型号同步回 platformModel.fish，
+    // 这样「设为默认」之后默认朗读与所有未单独指定的 Fish 音色仍用同一档。
+    store.patch(p.platform === 'fish' ? { tts: next, platformModel: { fish: next.model || '' } } : { tts: next })
+    // 让朗读页 / VoiceManager 的「设置已生效」立刻跟上；否则徽标和下拉要等下一次操作。
+    sendLibraryChanged()
     log?.info('[voices] 设为默认音色', `${p.name}(${p.platform}:${p.voice})`, p.mimoMode || 'preset')
     return { ok: true, tts: store.get().tts }
   })
@@ -3879,7 +3954,13 @@ function registerIpc() {
       )
       throw e
     })
-    send('tts:play', { ...audio, text: '音色试听', meta: { type: 'voice-test' }, volume: cfg.tts?.volume })
+    send('tts:play', {
+      ...audio,
+      rate: synthPlaybackRate(synthCfg, audio.model || synthCfg.model),
+      text: '音色试听',
+      meta: { type: 'voice-test' },
+      volume: cfg.tts?.volume,
+    })
     log?.info('[voices:test] 合成成功', payload?.profileId || `${payload?.source}:${payload?.voice?.id || ''}`)
     return { latency: Date.now() - started }
   })

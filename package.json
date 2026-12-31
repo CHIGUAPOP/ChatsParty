@@ -19,6 +19,7 @@
     "e2e:danmaku": "electron scripts/e2e-danmaku.cjs",
     "e2e:lyric": "electron scripts/e2e-lyric-switch.cjs",
     "e2e:tts": "electron scripts/e2e-tts-catchup.cjs",
+    "e2e:ttsui": "electron scripts/e2e-tts-ui.cjs",
     "e2e:onboard": "electron scripts/e2e-onboarding.cjs",
     "e2e:tone": "electron scripts/e2e-tone.cjs",
     "e2e:tray": "electron scripts/e2e-tray.cjs",
@@ -44,9 +45,11 @@
     "@m3e/web": "^2.14.1",
     "@material/material-color-utilities": "^0.3.0",
     "dockview-react": "^8.11.1",
+    "https-proxy-agent": "^7.0.6",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "socks-proxy-agent": "^7.0.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {

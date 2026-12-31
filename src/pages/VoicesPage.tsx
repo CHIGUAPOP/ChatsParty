@@ -3,19 +3,13 @@ import { api, AppConfig, LlmProvider, VoiceProfile, VoiceSearchHit } from '../li
 import { inspectKey, keySummary } from '../lib/keys'
 import { Button, Collapsible, SectionTitle, SettingsGroup, Row, Select, Slider, Switch, TextArea, TextField, useLiveSave } from '../components/ui'
 import VoiceManager from '../components/VoiceManager'
+import { SOURCE_LABEL } from '../lib/tts-providers'
 
 interface Props {
   config: AppConfig
   patch: (p: Record<string, unknown>) => Promise<AppConfig>
   notify: (m: string, e?: boolean) => void
 }
-
-const SOURCE_LABEL: Record<string, string> = {
-  mimo: '小米 MiMo',
-  fish: 'Fish Audio',
-  edge: 'Edge 朗读',
-  openai: 'OpenAI',
-  system: '系统语音' }
 
 /**
  * 平台密钥输入行：边打边存 + 一键校验 + 指纹回显。
@@ -672,8 +666,7 @@ export default function VoicesPage({ config, patch, notify }: Props) {
     <div className="section page-cols">
       <SettingsGroup
         icon="search" title="搜索各平台的音色"
-        desc="实时去平台拉，不缓存名单。Fish（fish.audio）音色库里搜到的音色可以直接引用，不用先克隆 —— 它是按名字匹配的，搜不到时可以往后翻几页或换个更短的关键词。"
-        help="实时去平台拉，不缓存名单。Fish 音色库里搜到的可以直接引用，不用先克隆；搜不到就翻页或换个短关键词"
+        desc="实时去平台拉，不缓存名单。Fish（fish.audio）搜到的音色可以直接引用，不用先克隆；搜不到换个短词或往后翻页。"
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
             <Select
@@ -730,14 +723,20 @@ export default function VoicesPage({ config, patch, notify }: Props) {
           </div>
         )}
 
-        {/* 为什么这里又有密钥：MiMo 跟朗读页共用一个，这两家只管找音色，得单独给 */}
-        <div className="row__hint" style={{ marginTop: 14 }}>
-          MiMo 的密钥不用在这里填 —— 它跟朗读页那个「API Key」是同一把。
-          Fish 这把也是同一把：朗读页选 Fish 时，那个框读写的就是这里这把，填一次两边都对。
-          OpenAI 只负责搜音色、不负责念，所以要单独给一份。
+        <div className="row__hint" style={{ marginTop: 12 }}>
+          发弹幕时观众搜的是这里的结果；搜不到或没填 Fish Key 时，到右侧「平台接入」里补。
         </div>
+      </SettingsGroup>
 
-        <div className="grid" style={{ marginTop: 8 }}>
+      <SettingsGroup
+        icon="key" title="平台接入"
+        desc="Fish / OpenAI 的 Key、接口地址、Fish 全局模型统一在这里；MiMo 的密钥跟朗读页共用"
+        help="Fish 的音色搜索、默认朗读、音色试听共用这一把 Key。接口地址与代理也在这一张卡里；朗读页不再重复摆输入框。"
+      >
+        <div className="row__hint" style={{ marginBottom: 8 }}>
+          Fish / OpenAI 的 Key 只在这里填；MiMo 的密钥跟朗读页共用同一把。「校验 Key」以真合成一次为准，会走当前模型。
+        </div>
+        <div className="grid">
           <KeyRow
             label="Fish Audio API Key"
             source="fish"
@@ -756,84 +755,90 @@ export default function VoicesPage({ config, patch, notify }: Props) {
 
         <div className="grid" style={{ marginTop: 12 }}>
           <Select
-            label="外网请求怎么走"
-            value={config.proxy?.mode || 'auto'}
-            onChange={(v) => patch({ proxy: { mode: v } })}
-            options={[
-              { value: 'auto', label: '自动（被墙的平台走系统代理）' },
-              { value: 'system', label: '全部走系统代理' },
-              { value: 'direct', label: '全部直连' },
-            ]}
-          />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 160 }}>
-            <Button variant="tonal" small onClick={netcheck} disabled={checking} icon="refresh">
-              {checking ? '检测中…' : '连通性自检'}
-            </Button>
-          </div>
-        </div>
-
-        <div className="grid" style={{ marginTop: 12 }}>
-          <Select
-            label="Fish 模型"
-            hint="统一指定：没单独指定型号的音色都用它；要单独换某个音色，在「管理音色」里点它的型号"
+            label="Fish 模型（全局唯一）"
+            hint="默认朗读与所有没单独指定型号的 Fish 音色都跟这一档；单独换某个音色去「管理音色」里点它的型号"
             value={config.platformModel?.fish || ''}
             onChange={(v) => patch({ platformModel: { fish: v } })}
             options={[
-              { value: '', label: '不指定（各音色用它自己那档）' },
+              { value: '', label: fishModels[0] ? `平台默认（${fishModels[0]}）` : '平台默认（s3-pro-free）' },
               ...fishModels.map((m) => ({
                 value: m,
-                label: /flash|turbo/.test(m) ? `${m}（更快 · 更省）` : m })),
+                label: /-free$/.test(m) ? `${m}（免费）` : `${m}（要 API 额度）`,
+              })),
             ]}
           />
-          <TextField
-            label="Fish 接口地址"
-            hint="留空用默认"
-            value={config.platformBase?.fish || ''}
-            onChange={(v) => patch({ platformBase: { fish: v.trim() } })}
-            placeholder="https://api.fish.audio"
-            mono
-          />
-          <TextField
-            label="OpenAI 接口地址"
-            hint="留空用默认"
-            value={config.platformBase?.openai || ''}
-            onChange={(v) => patch({ platformBase: { openai: v.trim() } })}
-            placeholder="https://api.openai.com/v1"
-            mono
-          />
         </div>
 
-        {netResults.length > 0 && (
-          <div className="netcheck" style={{ marginTop: 12 }}>
-            {netResults.map((r) => {
-              const direct = r.tcp === 'ok'
-              return (
-                <div key={r.id} className="netcheck__row">
-                  <span className={`netcheck__dot${r.ok ? ' is-ok' : direct ? ' is-warn' : ' is-bad'}`} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{r.label}</div>
-                    <div className="row__hint mono" style={{ fontSize: 11 }}>
-                      {r.base} · DNS {r.dns} · {r.ip || '无'} · 直连 TCP {r.tcp}
-                    </div>
-                    <div className="row__hint" style={{ fontSize: 12 }}>
-                      {r.message}
+        <Collapsible icon="tune" title="接口地址、代理与连通性" desc="留空用官方默认；国内直连不通再调这里">
+          <div className="grid">
+            <Select
+              label="外网请求怎么走"
+              value={config.proxy?.mode || 'auto'}
+              onChange={(v) => patch({ proxy: { mode: v } })}
+              options={[
+                { value: 'auto', label: '自动（被墙的平台走系统代理）' },
+                { value: 'system', label: '全部走系统代理' },
+                { value: 'direct', label: '全部直连' },
+              ]}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 160 }}>
+              <Button variant="tonal" small onClick={netcheck} disabled={checking} icon="refresh">
+                {checking ? '检测中…' : '连通性自检'}
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid" style={{ marginTop: 12 }}>
+            <TextField
+              label="Fish 接口地址"
+              hint="留空用默认；填完整 .../v1/tts 也会自动收成根地址"
+              value={config.platformBase?.fish || ''}
+              onChange={(v) => patch({ platformBase: { fish: v.trim() } })}
+              placeholder="https://api.fish.audio"
+              mono
+            />
+            <TextField
+              label="OpenAI 接口地址"
+              hint="留空用默认；e.g. https://api.openai.com/v1"
+              value={config.platformBase?.openai || ''}
+              onChange={(v) => patch({ platformBase: { openai: v.trim() } })}
+              placeholder="https://api.openai.com/v1"
+              mono
+            />
+          </div>
+
+          {netResults.length > 0 && (
+            <div className="netcheck" style={{ marginTop: 12 }}>
+              {netResults.map((r) => {
+                const direct = r.tcp === 'ok'
+                return (
+                  <div key={r.id} className="netcheck__row">
+                    <span className={`netcheck__dot${r.ok ? ' is-ok' : direct ? ' is-warn' : ' is-bad'}`} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>{r.label}</div>
+                      <div className="row__hint mono" style={{ fontSize: 11 }}>
+                        {r.base} · DNS {r.dns} · {r.ip || '无'} · 直连 TCP {r.tcp}
+                      </div>
+                      <div className="row__hint" style={{ fontSize: 12 }}>
+                        {r.message}
+                      </div>
                     </div>
                   </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
+                )
+              })}
+            </div>
+          )}
 
-        <div className="tip" style={{ marginTop: 12 }}>
-          Fish 的 Key 必须在 fish.audio 生成（Kitta 的 fishaudio.org 密钥不通用）；新账号 API 额度是 0，没充值就把模型选成 s2.1-pro-free。
-          校验 Key 分两步：401 是 Key 不对，403 是没有 TTS 权限，402 是 API 额度不够。
-        </div>
+          <div className="tip" style={{ marginTop: 12 }}>
+            Fish 的 Key 必须在 fish.audio 生成（Kitta 的 fishaudio.org 密钥不通用）；新账号先用免费档 s3-pro-free / s2.1-pro-free。
+            校验 Key 以真合成为准：401 是 Key 不对，402 是 API 额度不够，403 是没有对应权限；钱包接口 403 只代表没有 billing:read，不妨碍合成。
+          </div>
+        </Collapsible>
       </SettingsGroup>
 
       <SettingsGroup
         icon="users"
-        title="观众可绑定的名单"
+        title="音色库"
         actions={
           <Button variant="tonal" small icon="playlist" onClick={() => setManagerOpen(true)}>
             管理音色

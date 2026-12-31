@@ -2,7 +2,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { app, safeStorage } = require('electron')
-const { PROVIDERS } = require('./tts.cjs')
+const { PROVIDERS, fishBase } = require('./tts.cjs')
 
 const FILE_NAME = 'chatsparty.enc'
 
@@ -556,6 +556,30 @@ class ConfigStore {
     // 同理，接口地址如果还指着上一家平台，合成一定 401，清掉让它走默认
     const pb = this.data?.platformBase
     if (pb && /fishaudio\.org/i.test(String(pb.fish || ''))) pb.fish = ''
+
+    // Fish / OpenAI 的接口地址从朗读页的 tts.baseUrl 收归「音色」页的 platformBase：
+    // 两处曾同时可编辑、真正生效的却只有 platformBase。老配置只填过朗读页的也搬过去，
+    // 顺手把 Fish 误填成 .../v1/tts 的完整端点收成根地址；tts.baseUrl 清空，避免两套再分叉。
+    const tts0 = this.data?.tts
+    if (tts0 && pb && (tts0.provider === 'fish' || tts0.provider === 'openai')) {
+      const old = String(tts0.baseUrl || '').trim()
+      if (old) {
+        if (tts0.provider === 'fish') {
+          if (!String(pb.fish || '').trim()) pb.fish = fishBase(old)
+        } else if (!String(pb.openai || '').trim()) {
+          pb.openai = old.replace(/\/+$/, '')
+        }
+        tts0.baseUrl = ''
+      }
+    }
+
+    // Fish 的全局模型只留 platformModel.fish 一处。老配置的 tts.model 还是有效型号时
+    // 搬过去，默认朗读与已注册音色从此用同一档；s1 之类已退役型号不搬。
+    const pmFish = this.data?.platformModel
+    if (tts0 && tts0.provider === 'fish' && pmFish && !String(pmFish.fish || '').trim()) {
+      const m = String(tts0.model || '').trim()
+      if (m && (PROVIDERS.fish?.models || []).includes(m)) pmFish.fish = m
+    }
 
     // 音色档案的型号改成「每个音色各自指定」之后，注册时预填的那个默认档要清掉。
     //

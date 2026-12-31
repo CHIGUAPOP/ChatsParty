@@ -6,6 +6,7 @@
  * OpenAI 官方及多数第三方走 /audio/speech。两者都支持，界面上可自由填。
  */
 
+const WebSocket = require('ws')
 const edge = require('./tts-edge.cjs')
 const sapi = require('./tts-sapi.cjs')
 const { httpRequest, httpJson, resolveMode, describeHttpError, describeNetError } = require('./lib/net.cjs')
@@ -19,11 +20,14 @@ const { normalizeKey, keySummary } = require('./lib/keytext.cjs')
  *   - `fish.audio` 才是 Fish Audio 官方，API 走 `https://api.fish.audio`。
  * 两边产品名一样、Key 长得像，拿错平台一律 401/402，极容易误判成「Key 填错了」。
  *
- * 协议要点（以官方 openapi.json 为准，别再照抄旧文档）：
+ * 协议要点（以官方 openapi.json / TTS 指南为准，别再照抄旧文档）：
  *   - 合成 `POST /v1/tts`，模型放在 **model 请求头**（不是 body 字段）；
  *   - 音色是 **reference_id**（音色库里的 model id）；不给也能出声，用默认音色；
  *   - 音色列表是 `GET /model`（**没有 /v1 前缀**，旧文档里的 /v1/models 已 404）；
- *   - 身份/额度看 `GET /wallet/self/package`，API 额度另算（/wallet/self/api-credit）。
+ *   - 免费模型（s3-pro-free / s2.1-pro-free）只接受默认 prosody（speed=1、volume=0），
+ *     传别的会直接 400 —— 所以不要给它们发 prosody，语速在播放端调；
+ *   - `GET /wallet/self/package` 需要 Key 带 billing:read scope，只做可选诊断，
+ *     不能拿它判定一把只能合成的 Key 无效。
  *
  * 额度有两套，别混为一谈：
  *   平台额度（package.balance）→ 只有免费模型 `s2.1-pro-free` 能用；
@@ -60,7 +64,7 @@ const PROVIDERS = {
       '什么都不用填：这个框选上就能直接念，不用申请密钥，也不用填地址。',
       '声音在下面「音色」里挑，默认是「晓晓 · 女声（推荐）」；点「刷新音色列表」能拉完整的三百多种。',
       '说话的快慢和高低只能靠「语速与语气」里那两档调，风格指令它不支持。',
-      '想先听听效果：在下面写一句「试一句」点「试听」，或者点音色旁边的「试听这个音色」。',
+      '想先听听效果：在「试听文本」里写一句，点「试听」；留空就念默认句。',
     ],
   },
   system: {
@@ -109,6 +113,7 @@ const PROVIDERS = {
       '第一步：去 platform.xiaomimimo.com 注册，生成一个 API Key，复制下来。',
       '第二步：把密钥整段粘进下面的「API Key」框（限时免费，额度用完再换一家）。',
       '「Base URL」已经填好了，不用改。',
+      '如果 Key 以 tp- / ttp- 开头（Token Plan），接口地址要改成 https://token-plan-cn.xiaomimimo.com/v1；按量付费 Key 才用默认地址。',
       '「模型」选 mimo-v2.5-tts；另外两个是「设计音色 / 复刻音色」用的，先别管。',
       '想换语气：在「语速与语气」里写一句风格说明，它会一起发给模型。',
       '出错了：401 / 403 是密钥不对或没权限，402 / 429 是额度用完了或者被限流。',
@@ -123,17 +128,27 @@ const PROVIDERS = {
     consoleUrl: 'https://platform.openai.com/api-keys',
     /** 官方开了 /models 接口，能拉最新的音频型号 */
     canListModels: true,
-    models: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
-    voices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((v) => ({
+    // 2026-12-31 官方口径：/v1/audio/speech 上的 tts-1 / tts-1-hd / gpt-4o-mini-tts
+    // 全部标记为 deprecated，2027-01-06 停用；新接入改走 Realtime API 的
+    // gpt-realtime-2.1-mini（WebSocket，出 24kHz mono PCM，这里包成 WAV）。
+    // 旧模型继续保留到停用日，让已有配置还能用，不强行替用户切换。
+    models: ['gpt-realtime-2.1-mini', 'gpt-4o-mini-tts-2025-12-15', 'gpt-4o-mini-tts', 'tts-1-hd', 'tts-1'],
+    voices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'].map((v) => ({
       id: v,
       label: v,
     })),
-    formats: ['mp3', 'wav', 'opus', 'flac'],
-    note: '标准 /v1/audio/speech 接口。',
+    /** Realtime 模型只认这一组声音（fable / nova / onyx 不在里面） */
+    realtimeVoices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'],
+    /** tts-1 / tts-1-hd 只认这 9 个；ballad / verse / marin / cedar 只有 gpt-4o-mini-tts 才有 */
+    tts1Voices: ['alloy', 'ash', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer'],
+    formats: ['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'],
+    note: '新模型 gpt-realtime-2.1-mini 走 Realtime WebSocket，输出 WAV；旧的 /v1/audio/speech 模型 2027-01-06 停用，仅作兼容保留。',
     guide: [
-      '去 platform.openai.com/api-keys 生成 API Key，整段粘贴到「API Key」。',
-      'Base URL 已经填好，不用改。',
-      '模型选 gpt-4o-mini-tts 最便宜；tts-1 / tts-1-hd 更贵。音色是 alloy、sage、shimmer 这类预置音色。',
+      '去 platform.openai.com/api-keys 生成 API Key，整段粘贴到「音色」页「平台接入」的 OpenAI API Key。',
+      '接口地址也在「音色」页「平台接入」里统一填；朗读页只管选模型和试听。',
+      '新接入选 gpt-realtime-2.1-mini：官方已宣布 /v1/audio/speech 上的 tts-1、tts-1-hd、gpt-4o-mini-tts 于 2027-01-06 停用，新模型改走 Realtime WebSocket。',
+      '旧模型仍可临时使用；实时模型不支持 fable / nova / onyx，推荐 marin 或 cedar，输出固定为 24kHz 单声道 WAV。',
+      '风格指令在实时模型里作为 instructions 发给模型，不会再混进要朗读的正文。',
       '国内直连通常不通：去「音色」页把「外网请求怎么走」切成「全部走系统代理」，并确认代理软件开着。',
       '报错：401 是 Key 不对；402 / 429 是额度用完或被限流。',
     ],
@@ -149,20 +164,25 @@ const PROVIDERS = {
     canSearch: true,
     /** 官方 openapi.json 里写着 /v1/tts 的 model 头枚举，能问出最新的引擎型号 */
     canListModels: true,
-    // 官方 openapi.json 里 /v1/tts 的 model 请求头枚举（2026-12 实测：
-    // s1 / s2-pro / s2.1-pro / s2.1-pro-free / drama-3 / s3-pro / s3-pro-free，官方默认 s3-pro）。
+    // 官方 openapi.json 里 /v1/tts 的 model 请求头枚举（2026-12-31 实测：
+    // s2-pro / s2.1-pro / s2.1-pro-free / drama-3 / s3-pro / s3-pro-free）。
+    // 官方指南：s3-pro 是推荐模型，s3-pro-free 是官方推荐的免费开发档；
+    // s1 在 2026-12-31 退役，之后带 s1 的请求会按付费的 s3-pro 计费，所以不再列出来。
     // 名字带 -free 的走平台额度（新账号默认有），其余走 API 额度。
     // 名单按「免费档在前」排 —— 换提供方时取的是 models[0]，
     // 第一个必须是免费那档，新用户才不会一上来就撞 402。
-    models: ['s2.1-pro-free', 's3-pro-free', 's2.1-pro', 's3-pro', 's1', 's2-pro', 'drama-3'],
+    // 2026-12-31 实测：s2.1-pro-free 约 1.8s；官方推荐的 s3-pro-free 排队约 91s，
+    // 直播弹幕念一句等不起，所以默认仍放 s2.1-pro-free，s3-pro-free 放第二。
+    models: ['s2.1-pro-free', 's3-pro-free', 's3-pro', 's2.1-pro', 's2-pro', 'drama-3'],
     voices: [], // 没有固定列表，走 GET /model 实时搜
     formats: ['mp3', 'wav'],
-    note: 'fish.audio 官方 API。音色库里的音色可直接引用，不用先克隆到自己账号；不绑音色也能用默认音色出声。',
+    note: 'fish.audio 官方 API。音色库里的音色可直接引用，不用先克隆到自己账号；不绑音色也能用默认音色出声。免费档（s3-pro-free / s2.1-pro-free）只支持默认语速与音量，额外语速由播放端变速不变调处理。',
     guide: [
       'Key 必须在 fish.audio 生成 —— fishaudio.org 是另一家同名平台，密钥不通用（会一直 401）。',
-      '模型保持 s2.1-pro-free（新一点的 s3-pro-free 也免费）：新账号只有平台额度，免费档才出得了声；s3-pro / s2.1-pro / s1 / s2-pro 这些要另充 API 额度。',
-      '音色不在这里挑：去「音色」页搜一个并「注册」，再回来在「音色」下拉里选；不绑也能用默认音色出声。',
-      '报错：401 拿错平台的 Key；402 API 额度用完（改回免费模型）；403 这把 Key 没有 TTS 权限；404 音色 id 不存在。',
+      '模型默认 s2.1-pro-free（免费且实测约 2 秒出声）；s3-pro-free 也免费、质量更高但排队可能很慢（实测约 90 秒）。s3-pro / s2.1-pro / s2-pro / drama-3 要另充 API 额度；全局模型在「音色」页「平台接入」里换。',
+      '音色去「音色」页搜一个并「注册」，回到这里的「音色」下拉就能选到；不绑也能用 Fish 默认音色出声。',
+      '免费模型不支持自定义 prosody 音量/语速（会 400），这里的「语速」改在播放端变速不变调；音量也由播放端控制。',
+      '报错：401 拿错平台的 Key；402 API 额度用完（改回免费模型）；403 这把 Key 没有 TTS 权限；400/422 看平台原话（多半是音色或参数）。',
     ],
   },
   custom: {
@@ -183,7 +203,7 @@ const PROVIDERS = {
   },
 }
 
-const MIME = { wav: 'audio/wav', mp3: 'audio/mpeg', opus: 'audio/ogg', flac: 'audio/flac', pcm16: 'audio/wav' }
+const MIME = { wav: 'audio/wav', mp3: 'audio/mpeg', opus: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', pcm16: 'audio/wav' }
 
 function normalizeBase(url) {
   return String(url || '').trim().replace(/\/+$/, '')
@@ -237,7 +257,9 @@ async function synthChatCompletions(cfg, text, style) {
     // voicedesign 没有可持久的 voice id，每次都得把描述文本当 user 消息重算一遍
     model = cfg.model || 'mimo-v2.5-tts-voicedesign'
     const desc = String(cfg.designPrompt || '').trim()
-    if (desc) messages.push({ role: 'user', content: desc })
+    // user 消息是 voicedesign 的必填项：描述为空时绝不能静默省略后发给平台换回一个 400
+    if (!desc) throw new Error('音色设计缺少描述：请写一句音色描述（例如「温柔的御姐音」）再试')
+    messages.push({ role: 'user', content: desc })
     messages.push({ role: 'assistant', content: text })
     // 注意：不能传预置音色名，否则会被当成「音色设计 + 预置音色」的非法组合
   } else if (cfg.mimoMode === 'clone') {
@@ -283,19 +305,228 @@ async function synthChatCompletions(cfg, text, style) {
   const data =
     json?.choices?.[0]?.message?.audio?.data || json?.audio?.data || json?.data?.[0]?.audio || ''
   if (!data) throw new Error('TTS 未返回音频数据，请检查模型名与音色是否匹配')
+  // MiMo 的 pcm16 是 24kHz 单声道裸 PCM，不是带 RIFF 头的 WAV；
+  // 直接按 audio/wav 丢给 <audio> 会解码失败。这里统一包成 WAV 再返回。
+  if (cfg.format === 'pcm16') {
+    return {
+      base64: pcm16ToWav(Buffer.from(data, 'base64')).toString('base64'),
+      mime: 'audio/wav',
+    }
+  }
   return { base64: data, mime: MIME[cfg.format] || 'audio/wav' }
 }
 
+/** OpenAI 新模型走 Realtime API；旧的 /v1/audio/speech 模型仍按原协议兼容。 */
+function isOpenAIRealtimeModel(model) {
+  return /^gpt-realtime/i.test(String(model || '').trim())
+}
+
+/** 把配置里的 https://.../v1 转成 Realtime WebSocket 地址。 */
+function openAIRealtimeUrl(baseUrl, model) {
+  const base = normalizeBase(baseUrl) || PROVIDERS.openai.baseUrl
+  let u
+  try {
+    u = new URL(base)
+  } catch {
+    throw new Error('OpenAI 的接口地址格式不对：' + base)
+  }
+  u.protocol = u.protocol === 'http:' ? 'ws:' : 'wss:'
+  u.pathname = `${u.pathname.replace(/\/+$/, '')}/realtime`
+  u.searchParams.set('model', String(model || 'gpt-realtime-2.1-mini'))
+  return u.toString()
+}
+
+/** 24kHz / mono / 16-bit PCM → WAV（Realtime 返回的是裸 PCM 分片）。 */
+function pcm16ToWav(pcm, sampleRate = 24000) {
+  if (!pcm.length) throw new Error('OpenAI 实时语音没有返回音频数据')
+  if (pcm.length % 2 !== 0) throw new Error('OpenAI 实时语音返回的 PCM 不完整（字节数不是偶数）')
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + pcm.length, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20) // PCM
+  header.writeUInt16LE(1, 22) // mono
+  header.writeUInt32LE(sampleRate, 24)
+  header.writeUInt32LE(sampleRate * 2, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write('data', 36)
+  header.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([header, pcm])
+}
+
+/**
+ * OpenAI Realtime 单轮朗读：
+ *   WebSocket → response.create（文本输入 + instructions + 声音）→
+ *   收集 response.output_audio.delta 的 base64 PCM → response.done 完成后包 WAV。
+ *
+ * gpt-realtime-2.1-mini 不支持 /v1/audio/speech（官方已宣布旧 Speech 模型
+ * 2027-01-06 停用），所以新模型必须走这条 WebSocket 路。
+ */
+function synthOpenAIRealtime(cfg, text, style) {
+  const key = normalizeKey(cfg.apiKey)
+  if (!key) throw new Error('请先填写 OpenAI 的 API Key')
+  const model = String(cfg.model || '').trim() || 'gpt-realtime-2.1-mini'
+  const url = openAIRealtimeUrl(cfg.baseUrl, model)
+  const voice = String(cfg.voice || '').trim() || 'marin'
+  const allowed = PROVIDERS.openai.realtimeVoices || []
+  if (allowed.length && !allowed.includes(voice)) {
+    throw httpFail(
+      `OpenAI 的实时模型不支持音色「${voice}」；请换成 ${allowed.join('、')}，推荐 marin 或 cedar。`,
+      400,
+    )
+  }
+
+  // instructions 是「怎么念」的指令；正文放在 input 里，绝不能再混进要朗读的文本。
+  const instructions = [String(style || '').trim(), 'Read the supplied text aloud exactly as written.']
+    .filter(Boolean)
+    .join(' ')
+
+  return new Promise((resolve, reject) => {
+    const options = {
+      headers: { Authorization: `Bearer ${key}` },
+      handshakeTimeout: 15000,
+    }
+    const proxy = String(cfg.wsProxy || '').trim()
+    try {
+      if (proxy) {
+        if (/^socks/i.test(proxy)) {
+          const { SocksProxyAgent } = require('socks-proxy-agent')
+          options.agent = new SocksProxyAgent(proxy)
+        } else {
+          const { HttpsProxyAgent } = require('https-proxy-agent')
+          options.agent = new HttpsProxyAgent(proxy)
+        }
+      }
+    } catch (e) {
+      reject(new Error(`OpenAI 实时语音的代理设置不可用：${e.message || e}`))
+      return
+    }
+
+    let ws
+    try {
+      ws = new WebSocket(url, options)
+    } catch (e) {
+      reject(describeNetError(e, url))
+      return
+    }
+
+    let settled = false
+    const chunks = []
+    const finish = (err) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try {
+        ws.terminate()
+      } catch {
+        /* noop */
+      }
+      if (err) return reject(err)
+      try {
+        const wav = pcm16ToWav(Buffer.concat(chunks))
+        resolve({ base64: wav.toString('base64'), mime: 'audio/wav', model, format: 'wav' })
+      } catch (e) {
+        reject(e)
+      }
+    }
+    const timer = setTimeout(() => finish(new Error('OpenAI 实时语音合成超时（60 秒没有完成）')), 60000)
+
+    ws.on('open', () => {
+      ws.send(
+        JSON.stringify({
+          type: 'response.create',
+          response: {
+            output_modalities: ['audio'],
+            instructions,
+            audio: {
+              output: {
+                format: { type: 'audio/pcm', rate: 24000 },
+                voice,
+              },
+            },
+            input: [
+              {
+                type: 'message',
+                role: 'user',
+                content: [{ type: 'input_text', text: String(text || '').slice(0, 4096) }],
+              },
+            ],
+          },
+        }),
+      )
+    })
+
+    ws.on('message', (raw) => {
+      let ev
+      try {
+        ev = JSON.parse(raw.toString())
+      } catch {
+        return
+      }
+      if (ev.type === 'response.output_audio.delta' && ev.delta) {
+        try {
+          chunks.push(Buffer.from(String(ev.delta), 'base64'))
+        } catch {
+          /* 忽略坏分片，response.done 时会按总长度校验 */
+        }
+        return
+      }
+      if (ev.type === 'error') {
+        const apiMsg = String(ev.error?.message || ev.message || 'OpenAI Realtime 返回错误')
+        const e = new Error(`OpenAI 实时语音合成失败：${apiMsg}`)
+        if (ev.error?.status) e.status = Number(ev.error.status)
+        finish(e)
+        return
+      }
+      if (ev.type === 'response.done') {
+        const status = String(ev.response?.status || '')
+        if (status === 'completed' && chunks.length) return finish(null)
+        const detail =
+          ev.response?.status_details?.error?.message ||
+          ev.response?.status_details?.reason ||
+          ''
+        finish(
+          new Error(
+            `OpenAI 实时语音没有完成（${status || '无状态'}）${detail ? `：${String(detail).slice(0, 160)}` : ''}`,
+          ),
+        )
+      }
+    })
+
+    ws.on('unexpected-response', (_req, res) => {
+      const body = []
+      res.on('data', (d) => body.push(Buffer.isBuffer(d) ? d : Buffer.from(d)))
+      res.on('end', () => {
+        const textRes = Buffer.concat(body).toString('utf8')
+        finish(httpFail(describeHttpError(res.statusCode, textRes, { label: 'OpenAI' }), res.statusCode))
+      })
+    })
+
+    ws.on('error', (e) => finish(describeNetError(e, url)))
+    ws.on('close', () => {
+      if (!settled) finish(new Error('OpenAI 实时语音连接提前关闭，没有收到完整音频'))
+    })
+  })
+}
+
 async function synthAudioSpeech(cfg, text, style) {
+  if (isOpenAIRealtimeModel(cfg.model)) return synthOpenAIRealtime(cfg, text, style)
   const base = normalizeBase(cfg.baseUrl)
   if (!base) throw new Error('请先填写 TTS 的 Base URL')
+  const mini = /gpt-4o-mini-tts/i.test(String(cfg.model || ''))
   const body = {
     model: cfg.model,
-    input: style ? `${style}\n${text}` : text,
+    // instructions 是官方给 gpt-4o-mini-tts 的语气/风格入口，不会混进要朗读的文本；
+    // tts-1 / tts-1-hd 不支持 instructions，也不能把提示拼进正文（可能被念出来）——
+    // 对它们直接忽略风格，只念正文。
+    input: text,
     voice: cfg.voice || 'alloy',
     response_format: cfg.format || 'mp3',
   }
-  if (cfg.speed) body.speed = Number(cfg.speed)
+  if (style && mini) body.instructions = String(style).slice(0, 4096)
+  if (cfg.speed && Number(cfg.speed) !== 1) body.speed = Math.min(4, Math.max(0.25, Number(cfg.speed)))
 
   const key = normalizeKey(cfg.apiKey)
   const res = await httpRequest(`${base}/audio/speech`, {
@@ -318,6 +549,10 @@ async function synthAudioSpeech(cfg, text, style) {
       }),
       res.status,
     )
+  }
+  // OpenAI /audio/speech 的 pcm 是 24kHz 单声道裸 PCM；和 MiMo 一样包成 WAV 再播放。
+  if (cfg.format === 'pcm') {
+    return { base64: pcm16ToWav(res.buffer).toString('base64'), mime: 'audio/wav' }
   }
   return { base64: res.buffer.toString('base64'), mime: MIME[cfg.format] || 'audio/mpeg' }
 }
@@ -397,21 +632,77 @@ function synthSapi(cfg, text) {
 const FISH_MODELS = PROVIDERS.fish.models
 
 /**
- * 换个模型再试一次的状态码。
- * 402 最常见：API 额度为 0 时付费模型全拒，但免费模型 s2.1-pro-free 还能出声 —— 必试。
- * 401 换个模型往往也还是 401，但成本极低，留着。
- * **403 不重试**：403 是这把 Key 根本没有 TTS 权限，换任何模型都是同一个结果，
- * 逐个试一遍只会白白多花几次请求、让人等更久。
+ * Fish 的接口根地址。
+ *
+ * 官方是 `https://api.fish.audio`，然后自己拼 `/v1/tts` 和 `/model`。
+ * 用户很自然会把「接口地址」填成完整端点 `https://api.fish.audio/v1/tts`（尤其旧版 UI
+ * 曾把它当 Base URL 用），于是拼出 `/v1/tts/v1/tts` 404；也见过多写一层 /v1 的。
+ * 这里把常见的多写尾巴收掉，项目内所有 Fish 请求共用它。
  */
-const FISH_RETRY_STATUS = new Set([401, 402, 404, 422, 429])
+function fishBase(url) {
+  let s = normalizeBase(url)
+  if (!s) return FISH_BASE
+  s = s.replace(/\/v1\/tts(?:\/stream\/with-timestamp)?$/i, '')
+  s = s.replace(/\/v1$/i, '')
+  return s || FISH_BASE
+}
+
+/** 仅免费档（s3-pro-free / s2.1-pro-free）只接受默认 prosody；付费模型才支持自定义。 */
+function isFishFreeModel(modelId) {
+  return /-free$/i.test(String(modelId || '').trim())
+}
+
+/**
+ * 免费 Fish 模型不接受 prosody.speed（会 400），所以当用户把语速调成非 1.0 时，
+ * 改在播放端用 playbackRate 变速不变调地补上。付费模型直接用合成参数，返回 1。
+ */
+function fishPlaybackRate(cfg, modelId) {
+  if (!cfg || (cfg.provider !== 'fish' && cfg.protocol !== 'fish-tts')) return 1
+  const model = String(modelId || cfg.model || FISH_MODELS[0] || '').trim()
+  if (!isFishFreeModel(model)) return 1
+  const speed = Number(cfg.speed)
+  return Number.isFinite(speed) && speed >= 0.5 && speed <= 2 ? speed : 1
+}
+
+/**
+ * 合成协议不支持自定义语速时的播放端补偿：
+ *   - Fish 免费档（不接受 prosody.speed）
+ *   - OpenAI Realtime（response.create 没有 speed 字段）
+ * 其余走合成端语速，返回 1。
+ */
+function synthPlaybackRate(cfg, modelId) {
+  if (cfg?.provider === 'openai' && isOpenAIRealtimeModel(modelId || cfg.model)) {
+    const speed = Number(cfg.speed)
+    return Number.isFinite(speed) && speed >= 0.25 && speed <= 4 ? speed : 1
+  }
+  return fishPlaybackRate(cfg, modelId)
+}
+
+/**
+ * 换个模型再试一次的状态码。
+ * 402 最常见：API 额度为 0 时付费模型全拒，但免费模型还能出声 —— 必试。
+ * **429 不换模型**：官方语义是账号/团队级并发上限，换模型不增加槽位；直接报限流等用户稍后重试。
+ * **401 不重试**：官方语义就是 Key 无效，换模型只会多撞几次同样的 401。
+ * **403 不重试**：没有 TTS 权限，换任何模型都是同一个结果。
+ */
+const FISH_RETRY_STATUS = new Set([402])
 
 function fishModelChain(primary) {
-  // 免费模型放最前：新账号 API 额度是 0，只有它们能出声。
-  // s2.1-pro-free 排第一 —— Fish 自己回的 402 里点名推荐的就是它；
-  // s3-pro-free 是官方规格里写的免费开发者档，排第二兜底。
-  // 其它型号（s2.1-pro / s3-pro / s1 / s2-pro）都要 API 额度。
-  const want = [primary, 's2.1-pro-free', 's3-pro-free', 's2.1-pro', 's1', 's2-pro']
+  // 只自动退回免费档。付费型号（s3-pro / s2.1-pro / s2-pro / drama-3）是用户自己选的，
+  // 不能因为免费档碰巧 402/429 就替用户改去扣付费额度；而 s1 已退役（会被按 s3-pro 计费），
+  // 也不能留在链里。回退优先用延迟正常的 s2.1-pro-free（实测 1.8s），s3-pro-free 排队很慢。
+  const want = [primary, 's2.1-pro-free', 's3-pro-free']
   return want.filter((m, i) => m && want.indexOf(m) === i)
+}
+
+/** 从 Fish 的错误响应里取平台原话，排查 400 时比一句「音色不对」有用得多。 */
+function fishServerMessage(res) {
+  try {
+    const j = JSON.parse(String(res && res.text || ''))
+    return String(j?.message || j?.error?.message || j?.detail || '').trim()
+  } catch {
+    return ''
+  }
 }
 
 /**
@@ -424,17 +715,22 @@ function fishModelChain(primary) {
 function fishError(res, key) {
   if (res.status === 403) {
     // 403 在这家平台是「没权限」，不是「Key 错了」—— 解决办法完全不同，不能混着说
-    return 'Fish 拒绝了这次合成（HTTP 403）：这把 Key 有效，但它没有 TTS 权限。去 fish.audio 的账户页确认后重试。'
+    const detail = fishServerMessage(res)
+    return `Fish 拒绝了这次合成（HTTP 403）${detail ? `：${detail.slice(0, 120)}` : ''}。这把 Key 有效，但可能没有 TTS 权限（或缺少所需 scope）；去 fish.audio 的账户页确认权限范围后重试。`
   }
   if (res.status === 402) {
     // 平台额度与 API 额度是两笔账，这里必须把「去哪充值」说准
-    return 'Fish 的 API 额度用完了（HTTP 402）。去 fish.audio/app/developers 充值，或把模型改成免费档 s2.1-pro-free。'
+    return 'Fish 的 API 额度用完了（HTTP 402）。去 fish.audio/app/developers/billing 充值，或把模型改成免费档 s3-pro-free / s2.1-pro-free。'
   }
   if (res.status === 404) {
     return '这个音色不存在（HTTP 404）。去「音色」页重新搜一个并绑定。'
   }
   if (res.status === 400) {
-    return 'Fish 说请求参数不对（HTTP 400）：多半是音色 id 不对或已经失效，去「音色」页重新搜一个并绑定。'
+    const detail = fishServerMessage(res)
+    if (/prosody|speed|volume/i.test(detail)) {
+      return `Fish 拒绝了这次合成的语速/音量参数（HTTP 400）：${detail.slice(0, 160)} 免费模型只支持默认语速与音量；把语速调回 1.0 或换付费模型。`
+    }
+    return `Fish 说请求参数不对（HTTP 400）${detail ? `：${detail.slice(0, 160)}` : ''}。多半是音色 id 不对或已经失效，去「音色」页重新搜一个并绑定。`
   }
   if (res.status === 401) {
     // 这家平台 401 的头号原因是拿错平台的 Key（fishaudio.org 同名），先点破这一层
@@ -447,7 +743,7 @@ function fishError(res, key) {
  * 组装 /v1/tts 的请求体。
  * 只写 openapi 里明确列出的字段，而且**空值一律不发** —— 平台对多余字段和空串很敏感。
  */
-function fishBody(cfg, text) {
+function fishBody(cfg, text, modelId) {
   const body = {
     text: String(text || '').slice(0, 10000),
     format: cfg.format || 'mp3',
@@ -456,14 +752,15 @@ function fishBody(cfg, text) {
   const voice = String(cfg.voice || '').trim()
   if (voice) body.reference_id = voice
 
-  // prosody：speed 0.5~2.0，volume 是 dB 增减。项目里的 volume 是 0~1，要换算。
-  // 超出范围的宁可不发，让平台用默认值，也不要去赌一个 400。
-  const prosody = {}
+  // 音量不要发给 Fish：
+  //  1) 项目里的 volume 是播放端听感音量，renderer 已经应用在 audio.volume 上；
+  //     再换算成 prosody.volume 既会双重衰减，又会被免费模型直接 400。
+  //  2) 免费档（s3-pro-free / s2.1-pro-free）只接受默认 speed=1、volume=0，
+  //     传任何自定义值都会 400（官方 TTS 指南明确写了），非默认语速由播放端补。
+  // 付费模型只把非默认的 speed 发给合成端。
+  if (!modelId || isFishFreeModel(modelId)) return body
   const speed = Number(cfg.speed)
-  if (Number.isFinite(speed) && speed >= 0.5 && speed <= 2) prosody.speed = speed
-  const vol = Number(cfg.volume)
-  if (Number.isFinite(vol) && vol > 0 && vol <= 1) prosody.volume = Math.round((vol - 1) * 20)
-  if (Object.keys(prosody).length) body.prosody = prosody
+  if (Number.isFinite(speed) && speed >= 0.5 && speed <= 2 && speed !== 1) body.prosody = { speed }
   return body
 }
 
@@ -473,8 +770,8 @@ async function synthFish(cfg, text) {
   const key = normalizeKey(cfg.apiKey)
   if (!key) throw new Error('请先填写 Fish Audio 的 API Key')
 
-  const base = normalizeBase(cfg.baseUrl) || FISH_BASE
-  const primary = String(cfg.model || '').trim() || 's2.1-pro-free'
+  const base = fishBase(cfg.baseUrl)
+  const primary = String(cfg.model || '').trim() || FISH_MODELS[0] || 's3-pro-free'
   const chain = fishModelChain(primary)
   const tried = []
   let last = null
@@ -489,13 +786,19 @@ async function synthFish(cfg, text) {
           'Content-Type': 'application/json',
           model: modelId,
         },
-        body: JSON.stringify(fishBody(cfg, text)),
+        body: JSON.stringify(fishBody(cfg, text, modelId)),
         timeoutMs: 60000,
         mode: resolveMode('fish', cfg),
       })
     } catch (e) {
       tried.push({ model: modelId, status: 0, message: e.message || String(e) })
       last = e
+      // DNS / 拒绝 / TLS 这类明确的网络不通换模型没有意义，直接报。
+      // 超时只在一个更快的免费兜底还在后面时继续（s3-pro-free 实测 ~90s，超时后换 s2.1-pro-free 值得）；
+      // 默认 s2.1-pro-free 本身都超时，多半是网络/代理问题，再等 s3 只会更慢。
+      const rest = chain.slice(chain.indexOf(modelId) + 1)
+      if (e && ['dns', 'refused', 'tls'].includes(e.netKind)) break
+      if (e && e.netKind === 'timeout' && !rest.includes('s2.1-pro-free')) break
       continue
     }
     if (res.ok && res.buffer.length) {
@@ -505,12 +808,13 @@ async function synthFish(cfg, text) {
         mime: MIME[cfg.format] || 'audio/mpeg',
         model: modelId,
         fallback: modelId !== primary,
+        playbackRate: fishPlaybackRate(cfg, modelId),
       }
     }
     const message = fishError(res, key)
     tried.push({ model: modelId, status: res.status, message })
-    // 403 = 没有 TTS 权限，换模型没意义，直接把结论抛出去
-    if (res.status === 403) throw httpFail(message, res.status)
+    // 401 / 403 换模型都没意义，直接把结论抛出去
+    if (res.status === 401 || res.status === 403) throw httpFail(message, res.status)
     if (!res.ok && FISH_RETRY_STATUS.has(res.status)) {
       last = httpFail(message, res.status)
       continue
@@ -525,19 +829,19 @@ async function synthFish(cfg, text) {
 }
 
 /**
- * 真·连通性自检：先验身份，再真合成一次。
+ * 真·连通性自检：以「真合成出音频」为唯一通过标准。
  *
- * 为什么要分两步：这两种失败的表现一样（都播不出声），但解决办法毫不相干 ——
- *   钱包接口就 401        → Key 本身不被接受（填错 / 过期 / 是另一家平台发的）
- *   钱包 200、合成 402    → Key 有效，但 API 额度为 0（新账号默认如此，改用免费模型即可）
- *   钱包 200、合成 403    → Key 有效，但没有 TTS 权限（套餐不含）
+ * 钱包接口 GET /wallet/self/package 现在要求 Key 带 billing:read scope；
+ * 新发的、只勾了 TTS 权限的 Key 会回 403 api_key_scope_forbidden —— 这是权限收窄，
+ * 不是 Key 无效。所以钱包只当诊断：只有 401 才提前判 Key 无效；403 忽略，继续真合成。
+ * 合成 402 = 额度为 0（换免费档），403 = 没 TTS 权限，401 = Key 不被接受。
  *
  * 报出来的话只讲「哪儿错了 + 现在做什么」，模型名 / 状态码明细 / 账户配额
  * 都不进 message —— 它们各自有结构化字段，界面会单独排版。
  */
 async function probeFish(cfg, opts = {}) {
   const key = normalizeKey(cfg.apiKey)
-  const base = normalizeBase(cfg.baseUrl) || FISH_BASE
+  const base = fishBase(cfg.baseUrl)
   const out = { ok: false, account: null, tried: [], workingModel: '', bytes: 0, message: '' }
   if (!key) {
     out.message = '还没填 Fish Audio 的 API Key'
@@ -545,33 +849,33 @@ async function probeFish(cfg, opts = {}) {
   }
   const mode = resolveMode('fish', cfg)
 
-  // 第一步：钱包接口。只验身份 —— 不需要音色，也不消耗额度
-  let acc
+  // 第一步（可选）：钱包接口。只有明确 401 才说明 Key 不被接受；
+  // 403 scope 不足、404、5xx 或网络问题都不影响 TTS —— 交给真合成下结论。
   try {
-    acc = await httpJson(`${base}/wallet/self/package`, {
+    const acc = await httpJson(`${base}/wallet/self/package`, {
       headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
       timeoutMs: 15000,
       mode,
     })
-  } catch (e) {
-    out.account = 0
-    out.message = String(describeNetError(e, `${base}/wallet/self/package`).message)
-    return out
-  }
-  out.account = acc.status
-  if (!acc.ok) {
-    // 身份这关就没过，不必再去撞合成 —— 那只会再换回一个同样看不懂的 401
-    out.message =
-      `Fish 不认这把 Key（HTTP ${acc.status}）。` +
-      '这把 Key 必须是在 fish.audio 生成的：fishaudio.org 是另一家平台，两边的密钥不能互换。' +
-      '去 fish.audio/app/developers 重新生成一把，整段粘贴回来、点「保存」，再校验一次。'
-    return out
+    out.account = acc.status
+    if (acc.status === 401) {
+      out.message =
+        'Fish 不认这把 Key（HTTP 401）。' +
+        '这把 Key 必须是在 fish.audio 生成的：fishaudio.org 是另一家平台，两边的密钥不能互换。' +
+        '去 fish.audio/app/developers 重新生成一把，整段粘贴回来、点「保存」，再校验一次。'
+      return out
+    }
+  } catch {
+    // 钱包连不上不代表合成接口也连不上（有些代理只放行 /v1/tts）；继续真合成，
+    // 真合成也失败时由下面的 tried 给出网络原因。
+    out.account = null
   }
 
   // 第二步：真合成。这家平台不给 reference_id 也能出声（用默认音色），
   // 所以没绑音色照样能验到底通不通 —— 绑了就顺带验音色本身。
   const voiceId = String(opts.voiceId || cfg.voice || '').trim()
-  const chain = fishModelChain(String(cfg.model || '').trim() || 's2.1-pro-free')
+  const chain = fishModelChain(String(cfg.model || '').trim() || FISH_MODELS[0] || 's3-pro-free')
+  const probeCfg = { ...cfg, voice: voiceId, format: 'mp3' }
   for (const modelId of chain) {
     let res
     try {
@@ -582,12 +886,15 @@ async function probeFish(cfg, opts = {}) {
           'Content-Type': 'application/json',
           model: modelId,
         },
-        body: JSON.stringify({ text: opts.text || '好', format: 'mp3', ...(voiceId ? { reference_id: voiceId } : {}) }),
+        body: JSON.stringify(fishBody(probeCfg, opts.text || '好', modelId)),
         timeoutMs: 30000,
         mode,
       })
     } catch (e) {
       out.tried.push({ model: modelId, status: 0, message: String(describeNetError(e, `${base}/v1/tts`).message) })
+      const rest = chain.slice(chain.indexOf(modelId) + 1)
+      if (e && ['dns', 'refused', 'tls'].includes(e.netKind)) break
+      if (e && e.netKind === 'timeout' && !rest.includes('s2.1-pro-free')) break
       continue
     }
     out.tried.push({ model: modelId, status: res.status, message: res.ok ? '成功' : fishError(res, key) })
@@ -663,12 +970,15 @@ async function listVoices(provider, { force } = {}) {
  * 只取音频相关的：模型接口会把聊天、图像、向量模型也一并列出来，
  * 那些都不是 TTS，混进「模型」下拉只会让人选到根本念不出来的型号。
  */
-const AUDIO_MODEL = /tts|audio|speech|voice/i
+const AUDIO_MODEL = /tts|audio|speech|voice|realtime/i
+
+/** 已退役 / 会被按别的（付费）型号计费的 Fish 型号：不再当可选项推给用户。 */
+const FISH_RETIRED_MODELS = new Set(['s1'])
 
 /**
  * 从 Fish 官方 openapi.json 里挖出 /v1/tts 的 model 请求头枚举。
  *
- * 那是 Fish 当前全部可用的引擎型号（s1 / s2-pro / s3-pro …）。
+ * 那是 Fish 当前全部可用的引擎型号（s2-pro / s3-pro …）。
  * 官方没开 /v1/models（实测 404），这份规格就是唯一的清单来源。
  */
 function fishModelsFromSpec(spec) {
@@ -677,7 +987,7 @@ function fishModelsFromSpec(spec) {
   const prm = params.find((x) => x && x.in === 'header' && String(x.name || '').toLowerCase() === 'model')
   const en = prm?.schema?.enum
   if (!Array.isArray(en)) return []
-  return [...new Set(en.map((x) => String(x)).filter(Boolean))]
+  return [...new Set(en.map((x) => String(x)).filter((m) => m && !FISH_RETIRED_MODELS.has(m)))]
 }
 
 async function listAudioModels(cfg) {
@@ -700,7 +1010,9 @@ async function listAudioModels(cfg) {
     //
     // 枚举里全是 s1 / s2-pro / s3-pro 这种名字，没有 tts / audio 字样 ——
     // 所以不能套 AUDIO_MODEL 那套过滤（一过滤就全筛没了），它本来就是纯 TTS 引擎清单。
-    const fbase = normalizeBase(t.baseUrl) || p.baseUrl
+    // 接口地址以「音色」页的 platformBase.fish 为准；老配置里 tts.baseUrl 可能是
+    // 完整端点 /v1/tts，必须交给 fishBase 收成根地址，否则会拼出 .../v1/tts/openapi.json。
+    const fbase = fishBase(cfg.platformBase?.fish || t.baseUrl)
     let spec
     try {
       spec = await httpJson(`${fbase}/openapi.json`, {
@@ -737,8 +1049,9 @@ async function listAudioModels(cfg) {
         (free.length ? `（免费档：${free.join('、')}；其余要 API 额度）` : '')
     return out
   }
-  const base = normalizeBase(t.baseUrl) || p.baseUrl
-  const key = normalizeKey(t.apiKey)
+  // OpenAI 的接口地址 / API Key 在「音色」页的平台接入里，优先于朗读页的旧字段
+  const base = normalizeBase(cfg.platformBase?.[id] || t.baseUrl) || p.baseUrl
+  const key = normalizeKey((id === 'openai' ? cfg.platformKeys?.openai : '') || t.apiKey)
   if (!base) {
     out.message = '还没有接口地址'
     return out
@@ -783,7 +1096,7 @@ async function listAudioModels(cfg) {
     ? `拉到 ${ids.length} 个型号，其中 ${added.length} 个是新的音频模型：${added.join('、')}`
     : audio.length
       ? `拉到 ${ids.length} 个型号，其中 ${audio.length} 个音频模型都是已知的，没有新的`
-      : `接口返回了 ${ids.length} 个型号，但没一个像音频模型（名字里带 tts / audio / speech / voice）`
+      : `接口返回了 ${ids.length} 个型号，但没一个像音频模型（名字里带 tts / audio / speech / voice / realtime）`
   return out
 }
 
@@ -812,6 +1125,14 @@ module.exports = {
   synthFish,
   FISH_MODELS,
   FISH_BASE,
+  fishBase,
+  isFishFreeModel,
+  fishPlaybackRate,
+  synthPlaybackRate,
+  isOpenAIRealtimeModel,
+  openAIRealtimeUrl,
+  pcm16ToWav,
+  synthOpenAIRealtime,
   classifyFailure,
   canFallback,
   missingKey,

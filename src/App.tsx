@@ -410,7 +410,7 @@ export default function App() {
             <DanmakuPage {...pageProps} events={events} status={status} onOpenFloatPage={() => setPage('float')} />
           )}
           {page === 'music' && <MusicPage {...pageProps} />}
-          {page === 'voice' && <VoicePage {...pageProps} />}
+          {page === 'voice' && <VoicePage {...pageProps} onOpenVoices={() => setPage('voices')} />}
           {page === 'voices' && <VoicesPage {...pageProps} />}
           {page === 'theme' && <AppearancePage {...pageProps} />}
           {page === 'obs' && <OverlayPage {...pageProps} />}

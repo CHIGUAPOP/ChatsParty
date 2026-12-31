@@ -22,10 +22,23 @@ export interface TtsProviderFallback {
   /** 官方开了 /models 接口的，才能问平台要最新的音频型号 */
   canListModels?: boolean
   supportsStylePrompt?: boolean
+  /** 只有部分模型支持的声音（例如 OpenAI Realtime 不含 fable / nova / onyx） */
+  realtimeVoices?: string[]
+  /** tts-1 / tts-1-hd 的较小声音集合（不含 ballad / verse / marin / cedar） */
+  tts1Voices?: string[]
   consoleUrl?: string
   models: string[]
   formats: string[]
   voices: { id: string; label: string }[]
+}
+
+/** 平台 id → 界面上的中文名。音色页 / 管理弹窗共用这一份，别再各抄一份。 */
+export const SOURCE_LABEL: Record<string, string> = {
+  mimo: '小米 MiMo',
+  fish: 'Fish Audio',
+  edge: 'Edge 朗读',
+  openai: 'OpenAI',
+  system: '系统语音',
 }
 
 export const FALLBACK_PROVIDERS: Record<string, TtsProviderFallback> = {
@@ -83,9 +96,11 @@ export const FALLBACK_PROVIDERS: Record<string, TtsProviderFallback> = {
     needsKey: true,
     canListModels: true,
     consoleUrl: 'https://platform.openai.com/api-keys',
-    models: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
-    voices: ['alloy', 'ash', 'sage', 'shimmer', 'echo', 'nova'].map((id) => ({ id, label: id })),
-    formats: ['mp3', 'wav', 'opus', 'flac'],
+    models: ['gpt-realtime-2.1-mini', 'gpt-4o-mini-tts-2025-12-15', 'gpt-4o-mini-tts', 'tts-1-hd', 'tts-1'],
+    voices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'].map((id) => ({ id, label: id })),
+    realtimeVoices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'],
+    tts1Voices: ['alloy', 'ash', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer'],
+    formats: ['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'],
   },
   fish: {
     id: 'fish',
@@ -96,7 +111,7 @@ export const FALLBACK_PROVIDERS: Record<string, TtsProviderFallback> = {
     canListModels: true,
     consoleUrl: 'https://fish.audio',
     supportsStylePrompt: false,
-    models: ['s2.1-pro-free', 's3-pro-free', 's2.1-pro', 's3-pro', 's1', 's2-pro', 'drama-3'],
+    models: ['s3-pro-free', 's2.1-pro-free', 's3-pro', 's2.1-pro', 's2-pro', 'drama-3'],
     voices: [],
     formats: ['mp3', 'wav'],
   },

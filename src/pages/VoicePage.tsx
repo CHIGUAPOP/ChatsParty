@@ -1,5 +1,6 @@
 import React from 'react'
 import { api, AppConfig, TtsCacheInfo } from '../lib/api'
+import { keySummary } from '../lib/keys'
 import {
   Button,
   Collapsible,
@@ -13,7 +14,7 @@ import {
   VolumeSlider,
   useLiveSave } from '../components/ui'
 import { ToneTableEditor } from '../components/ToneTable'
-import { providerPatch } from '../lib/tts-preset'
+import { buildVoiceOptions, effectiveFishModel, isOpenAIRealtimeModel, openAiVoicesFor, providerPatch } from '../lib/tts-preset'
 import { providersOrFallback } from '../lib/tts-providers'
 
 const MINUTE = 60_000
@@ -44,6 +45,8 @@ interface Props {
   config: AppConfig
   patch: (p: Record<string, unknown>) => Promise<AppConfig>
   notify: (m: string, e?: boolean) => void
+  /** 去「音色」页填 Fish / OpenAI 的 Key、地址和全局模型 */
+  onOpenVoices?: () => void
 }
 
 /** '+8Hz' → 8；'0Hz' → 0；乱值回落 0 */
@@ -52,7 +55,7 @@ function parseHz(v: string) {
   return Number.isFinite(n) ? Math.max(-20, Math.min(20, n)) : 0
 }
 
-export default function VoicePage({ config, patch, notify }: Props) {
+export default function VoicePage({ config, patch, notify, onOpenVoices }: Props) {
   const t = config.tts
   const [providers, setProviders] = React.useState<Record<string, any>>({})
   /** 提供方名单没送到时的说明（空着就是一切正常） */
@@ -62,7 +65,6 @@ export default function VoicePage({ config, patch, notify }: Props) {
   /** 这次拉到的新型号：下拉里标个「新」，但绝不自动切过去 */
   const [newModels, setNewModels] = React.useState<string[]>([])
   const [testing, setTesting] = React.useState(false)
-  const [state, setState] = React.useState('')
   const [liveVoices, setLiveVoices] = React.useState<any[]>([])
   const [loadingVoices, setLoadingVoices] = React.useState(false)
   const [cacheInfo, setCacheInfo] = React.useState<TtsCacheInfo | null>(null)
@@ -119,7 +121,11 @@ export default function VoicePage({ config, patch, notify }: Props) {
       })
       setNewModels(r.added || [])
       if ((r.added || []).length) {
-        notify(`拉到 ${r.added.length} 个新型号：${r.added.join('、')}。当前还在用「${t.model}」，想换自己点上面的下拉`)
+        const current =
+          t.provider === 'fish'
+            ? String(config.platformModel?.fish || '').trim() || providers.fish?.models?.[0] || '平台默认'
+            : t.model
+        notify(`拉到 ${r.added.length} 个新型号：${r.added.join('、')}。当前还在用「${current}」，想换自己去下拉里选`)
       } else {
         notify(r.message || '拉到了，没有新的音频型号')
       }
@@ -133,8 +139,6 @@ export default function VoicePage({ config, patch, notify }: Props) {
   React.useEffect(() => {
     loadProviders()
     refreshCache()
-    const off = api.tts.onState((s) => setState(s.state === 'idle' ? '' : s.state))
-    return off
   }, [refreshCache, loadProviders])
 
   const preset = providers[t.provider] || null
@@ -156,7 +160,7 @@ export default function VoicePage({ config, patch, notify }: Props) {
   /** 模型 / 音频格式这两个下拉有没有东西可填：Edge、系统语音没有模型，格式只有一种时不值得占一行 */
   const showModel = freeForm || (preset?.models?.length || 0) > 0
   const showFormat = (preset?.formats?.length || 0) > 1
-  /** 「试一句」里写的话；留空就念默认句。纯本地，不落盘 */
+  /** 「试听文本」里写的话；留空就念默认句。纯本地，不落盘 */
   const [sample, setSample] = React.useState('')
 
   const openKeyPage = () => {
@@ -195,11 +199,29 @@ export default function VoicePage({ config, patch, notify }: Props) {
   const applyProvider = async (id: string) => {
     const p = providers[id]
     if (!p) return
-    await patch({ tts: providerPatch(p, { baseUrl: t.baseUrl, model: t.model, voice: t.voice, format: t.format }) })
+    const next = providerPatch(p, { baseUrl: t.baseUrl, model: t.model, voice: t.voice, format: t.format })
+    await patch({ tts: next })
     if (id === 'system') {
       // 系统语音默认音色取自本机列表，取完再回填
       const r = await api.tts.voices('system').catch(() => null)
       if (r?.ok && r.voices?.length) patch({ tts: { voice: r.voices[0].id } })
+    }
+    if (id === 'fish') {
+      // 已注册的 Fish 音色直接接进默认嗓子：优先保留当前那条 Fish 音色，
+      // 没有就选第一条启用中的。没有注册过时保持空 = Fish 默认音色。
+      const lib = (config.voiceLibrary || []).filter(
+        (v) => v.platform === 'fish' && v.enabled !== false && String(v.voice || '').trim(),
+      )
+      const chosen = (lib.find((v) => v.voice === t.voice) || lib[0])?.voice || ''
+      if (chosen && chosen !== t.voice) await patch({ tts: { voice: chosen } })
+    }
+    if (id === 'openai') {
+      // 不同模型支持的声音不同（Realtime 不含 fable/nova/onyx，tts-1 还少 ballad/verse/marin/cedar）；
+      // 当前声音不在名单里就换成 marin（支持时）或第一个可用声音。
+      const allowed = openAiVoicesFor(next.model, p)
+      if (!allowed.includes(t.voice)) {
+        await patch({ tts: { voice: allowed.includes('marin') ? 'marin' : allowed[0] || 'alloy' } })
+      }
     }
   }
 
@@ -209,7 +231,6 @@ export default function VoicePage({ config, patch, notify }: Props) {
    */
   const audition = async (opt?: { text?: string; voice?: string }) => {
     setTesting(true)
-    setState('loading')
     try {
       const r = await api.tts.test(opt)
       notify(`合成成功，耗时 ${r.latency} ms`)
@@ -217,28 +238,26 @@ export default function VoicePage({ config, patch, notify }: Props) {
       notify(String(e?.message || e), true)
     } finally {
       setTesting(false)
-      setState('')
     }
   }
 
   const set = (k: string, v: unknown) => patch({ tts: { [k]: v } })
 
   /**
-   * Fish 的密钥只有一把 —— 就是「音色」页的 platformKeys.fish。
-   *
-   * 原来这个框读写的是 tts.apiKey，于是同一把 Fish 密钥要粘两遍，
-   * 而且两处可能对不上（改了一边，另一边还停在旧的）。
-   * 现在 Fish 时这个框跟音色页共用一个地方：填一次，两边都对。
-   *
-   * 只写 platformKeys.fish、不碰 tts.apiKey —— 后者那把是 MiMo 用的，
-   * 在这儿改 Fish 密钥不能把它冲掉，来回切提供方才不会互相污染。
+   * Fish / OpenAI 的 Key 和接口地址只在「音色」页「平台接入」里编辑，
+   * 这里只读显示状态；MiMo / 自定义仍在朗读页填自己的 tts.apiKey。
+   * 老配置里 Fish / OpenAI 的 Key 只写在 tts.apiKey 的，读取时继续兼容。
    */
+  const isFish = t.provider === 'fish'
+  const isOpenAi = t.provider === 'openai'
+  const externalPlatform = isFish || isOpenAi
   const fishKey = String(config.platformKeys?.fish || '')
-  const apiKeyValue = t.provider === 'fish' ? fishKey || String(t.apiKey || '') : String(t.apiKey || '')
-  const setApiKey = (v: string) => {
-    if (t.provider === 'fish') patch({ platformKeys: { fish: v } })
-    else set('apiKey', v)
-  }
+  const apiKeyValue = isFish
+    ? fishKey || String(t.apiKey || '')
+    : isOpenAi
+      ? String(config.platformKeys?.openai || '') || String(t.apiKey || '')
+      : String(t.apiKey || '')
+  const setApiKey = (v: string) => set('apiKey', v)
 
   /** 纯标点弹幕的语气词那组配置。整块是可选的，补丁只带改动的那个字段（store 是深合并） */
   const ij = {
@@ -310,13 +329,45 @@ export default function VoicePage({ config, patch, notify }: Props) {
     refreshCache()
   }
 
-  const source = liveVoices.length ? liveVoices : preset?.voices || []
-  const voiceOptions = source.map((v: any) => ({
-    value: typeof v === 'string' ? v : v.id,
-    label: typeof v === 'string' ? v : v.label }))
-  if (voiceOptions.length === 0) voiceOptions.push({ value: t.voice, label: t.voice || '（自定义）' })
-  else if (t.voice && !voiceOptions.some((o: any) => o.value === t.voice)) {
-    voiceOptions.unshift({ value: t.voice, label: `${t.voice}（当前）` })
+  /** Fish 的唯一全局模型（音色页「平台接入」里选）；朗读页只读展示。 */
+  const fishModel = effectiveFishModel(t, config.platformModel, preset)
+  /** 音色选项 = 提供方自带的 + 已注册到 voiceLibrary 的 preset 音色（Fish 全靠后者） */
+  const voiceOptions = buildVoiceOptions({
+    provider: t.provider,
+    model: t.model,
+    liveVoices,
+    preset,
+    library: config.voiceLibrary || [],
+    currentVoice: t.voice,
+  })
+
+  /** 选中已注册音色走 useAsDefault（一次写全 provider/model/format），预置音色只改 voice。 */
+  const chooseVoice = async (v: string) => {
+    const hit = (config.voiceLibrary || []).find(
+      (p) =>
+        p.platform === t.provider &&
+        p.voice === v &&
+        p.enabled !== false &&
+        (p.mimoMode || 'preset') === 'preset',
+    )
+    if (!hit) return set('voice', v)
+    try {
+      await api.voices.useAsDefault(hit.id)
+      notify(`默认音色已换成「${hit.name}」`)
+    } catch (e: any) {
+      notify(String(e?.message || e), true)
+    }
+  }
+
+  /** 换模型时：OpenAI 的 Realtime 模型不支持 fable/nova/onyx，自动落到 marin。 */
+  const setModel = async (v: string) => {
+    await patch({ tts: { model: v } })
+    if (isOpenAi) {
+      const allowed = openAiVoicesFor(v, preset)
+      if (!allowed.includes(t.voice)) {
+        await patch({ tts: { voice: allowed.includes('marin') ? 'marin' : allowed[0] || 'alloy' } })
+      }
+    }
   }
 
   const needsKey = preset ? preset.needsKey !== false : true
@@ -328,12 +379,14 @@ export default function VoicePage({ config, patch, notify }: Props) {
     <div className="section page-cols">
       <SettingsGroup
         icon="voice" title="TTS 服务"
-        desc="选念弹幕用哪个引擎。声音（音色）在左边「音色」页配"
-        help="这一页只管「用哪个引擎念」—— 一次只用一个提供方。谁的声音、能不能现场设计音色、Fish / OpenAI 的密钥，都在左边「音色」页；MiMo 的密钥两边共用，就是下面这个框。不想申请密钥可以先用「Edge 朗读」或「系统语音」顶上。"
+        desc="选念弹幕用哪个引擎；音色在左边「音色」页配，平台 Key / 地址 / Fish 模型也在那里统一配"
+        help="这一页只管「用哪个引擎念」和试听。Fish / OpenAI 的 Key、接口地址、Fish 全局模型在「音色」页的「平台接入」里填；MiMo 的密钥两边共用，就是下面这个框。不想申请密钥可以先用「Edge 朗读」或「系统语音」顶上。"
         actions={
-          <Button variant="tonal" small onClick={() => audition()} disabled={testing} icon="play">
-            {testing ? '合成中…' : '测试语音'}
-          </Button>
+          preset?.consoleUrl ? (
+            <Button variant="text" small icon="link" onClick={openKeyPage}>
+              去申请 Key
+            </Button>
+          ) : undefined
         }
       >
         <div className="grid">
@@ -367,91 +420,103 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         )}
 
-        {/* 怎么用：跟着选中的提供方换 */}
+        {/* 怎么用：跟着选中的提供方换；默认收起，别把试听和音色挤出第一屏 */}
         {guide.length > 0 && (
-          <div className="tts-guide" data-tour="guide">
-            <div className="tts-guide__head">
-              <span className="tts-guide__title">怎么用 · {preset?.name || t.provider}</span>
-              {preset?.consoleUrl && (
-                <Button variant="text" small icon="link" onClick={openKeyPage}>
-                  去申请 Key
-                </Button>
-              )}
-            </div>
+          <details className="tts-guide" data-tour="guide">
+            <summary className="tts-guide__head">
+              <span className="tts-guide__title">怎么用 · {preset?.name || t.provider}（{guide.length} 步）</span>
+              <span className="row__hint">点开看</span>
+            </summary>
             <ol className="tts-guide__steps">
               {guide.map((s, i) => (
                 <li key={i}>{s}</li>
               ))}
             </ol>
+          </details>
+        )}
+
+        {/* Fish / OpenAI：Key 和接口地址只在「音色」页填，这里只显示状态，不摆第二个输入框 */}
+        {needsKey && externalPlatform && (
+          <div className="tts-keyline" data-tour="apikey">
+            <div style={{ minWidth: 0 }}>
+              <div className="tts-keyline__title">
+                {isFish ? 'Fish Audio' : 'OpenAI'} Key：
+                {apiKeyValue ? `已保存（${keySummary(apiKeyValue)}）` : '未填写'}
+              </div>
+              <div className="row__hint">
+                在「音色」页「平台接入」里填写和校验
+                {isFish ? '；Fish 接口地址与 Fish 全局模型也在那里统一设置。' : '；OpenAI 接口地址也在那里。'}
+              </div>
+            </div>
+            <Button variant="tonal" small icon="link" onClick={() => onOpenVoices?.()}>
+              去音色页填写
+            </Button>
           </div>
         )}
 
-        {needsKey && (
+        {keyRequired && !apiKeyValue && (
+          <div className="tip tip--warn" style={{ marginTop: 12 }}>
+            还没填 API Key，弹幕不会朗读。{keyHost ? `去 ${keyHost} 生成一个，` : ''}或改用 Edge 朗读 / 系统语音。
+          </div>
+        )}
+
+        {/* MiMo / 自定义：只有这里还在填 Base URL 和 tts.apiKey */}
+        {needsKey && !externalPlatform && (
           <div className="grid" style={{ marginTop: 12 }}>
             <TextField label="Base URL" value={t.baseUrl} onChange={(v) => set('baseUrl', v)} mono />
             <TextField
               tour="apikey"
               label="API Key"
               value={apiKeyValue}
-              onChange={(v) => setApiKey(v)}
+              onChange={setApiKey}
               type="password"
               mono
             />
           </div>
         )}
 
-        {(showModel || showFormat) && (
+        {isFish && (
+          <div className="tts-modelline">
+            <div style={{ minWidth: 0 }}>
+              <div className="tts-keyline__title">Fish 模型：{fishModel}</div>
+              <div className="row__hint">统一在「音色」页「平台接入」里换；已注册 / 已绑定的 Fish 音色都跟这一档。</div>
+            </div>
+            <Button variant="text" small icon="link" onClick={() => onOpenVoices?.()}>
+              去音色页
+            </Button>
+          </div>
+        )}
+
+        {showModel && !isFish && (
           <div className="grid" style={{ marginTop: 12 }}>
-            {showModel &&
-              (freeForm ? (
-                <TextField
-                  label="模型"
-                  value={t.model}
-                  onChange={(v) => set('model', v)}
-                  mono
-                  placeholder="按那家服务的文档填"
-                />
-              ) : (
-                <Select
-                  label="模型"
-                  value={t.model}
-                  onChange={(v) => set('model', v)}
-                  options={(preset?.models || []).map((m: string) => ({
-                    value: m,
-                    label: newModels.includes(m) ? m + '（新）' : m,
-                  }))}
-                />
-              ))}
-            {showFormat && (
-              <Select
-                label="音频格式"
-                value={t.format}
-                onChange={(v) => set('format', v)}
-                options={(preset?.formats || []).map((f: string) => ({ value: f, label: f }))}
+            {freeForm ? (
+              <TextField
+                label="模型"
+                value={t.model}
+                onChange={(v) => set('model', v)}
+                mono
+                placeholder="按那家服务的文档填"
               />
+            ) : (
+              <Select
+                label="模型"
+                value={t.model}
+                onChange={setModel}
+                options={(preset?.models || []).map((m: string) => ({
+                  value: m,
+                  label: newModels.includes(m) ? m + '（新）' : m,
+                }))}
+              />
+            )}
+            {isOpenAi && isOpenAIRealtimeModel(t.model) && (
+              <div className="row__hint" style={{ alignSelf: 'center' }}>
+                gpt-realtime 走 Realtime WebSocket，输出 24kHz WAV；不支持 fable / nova / onyx。
+              </div>
             )}
           </div>
         )}
 
-        {/* 拉一次最新的音频型号：手动点，不自动换 */}
-        {preset?.canListModels === true && (
-          <div className="row" style={{ marginTop: 8, gap: 8, alignItems: 'center' }}>
-            <Button
-              variant="text"
-              small
-              icon="refresh"
-              onClick={fetchAudioModels}
-              disabled={fetchingModels}
-            >
-              {fetchingModels ? '读取中…' : '获取音频模型'}
-            </Button>
-            <span className="row__hint">
-              问一次 {preset?.name} 的接口，把最新的音频型号取回来。取到的只加进上面的下拉，不会自动换掉你现在用的。
-            </span>
-          </div>
-        )}
-
-        {/* 音色单独占一行：字段横向伸缩，右边贴着「试听这个音色」—— 换音色时逐个听 */}
+        {/* 音色：Fish 的选项来自已注册的 voiceLibrary；选中已注册档案时走 useAsDefault 一次写全 */}
         <div className="tts-voice">
           {freeForm ? (
             <TextField
@@ -462,48 +527,16 @@ export default function VoicePage({ config, patch, notify }: Props) {
               placeholder="按那家服务的文档填"
             />
           ) : (
-            <Select label="音色" value={t.voice} onChange={(v) => set('voice', v)} options={voiceOptions} />
+            <Select label="音色" value={t.voice} onChange={chooseVoice} options={voiceOptions} />
           )}
-          <Button
-            tour="audition"
-            variant="text"
-            small
-            icon="play"
-            onClick={() => audition({ voice: t.voice })}
-            disabled={testing}
-          >
-            试听这个音色
-          </Button>
         </div>
-
-        {/* 这是全局默认。观众自己的声音、MiMo 的音色设计，都去「音色」页 */}
-        <div className="tip" style={{ marginTop: 8 }}>
-          这是所有人共用的默认音色。要让不同观众用不同声音说话，去「音色」页注册：观众弹幕发
-          #音色列表 关键词 搜索、#绑定 序号 选定，也可以发 #设计 温柔的御姐音 现场造一个；
-          发 #删除音色 恢复默认。
-        </div>
-
-        <div className="grid" style={{ marginTop: 12 }}>
-          <TextField
-            label="试一句"
-            value={sample}
-            onChange={setSample}
-            onEnter={() => audition({ text: sample })}
-            placeholder="留空就念默认那句"
-          />
-          <div className="tts-try">
-            <Button
-              variant="tonal"
-              small
-              icon="play"
-              onClick={() => audition({ text: sample })}
-              disabled={testing}
-            >
-              {testing ? '合成中…' : '试听'}
-            </Button>
-            <span className="row__hint">用当前配置念左边这句话，留空念默认句。</span>
+        {isFish && (
+          <div className="row__hint" style={{ marginTop: 6 }}>
+            {voiceOptions.length > 1
+              ? '上面列出的是「音色」页已注册的 Fish 音色；选「Fish 默认音色」则不指定 reference_id。'
+              : '还没有注册 Fish 音色：去「音色」页搜一个并注册，回来这里就能选；不选也能用 Fish 默认音色。'}
           </div>
-        </div>
+        )}
 
         {dynamic && (
           <div className="row" style={{ marginTop: 12, gap: 8, alignItems: 'center' }}>
@@ -518,12 +551,62 @@ export default function VoicePage({ config, patch, notify }: Props) {
           </div>
         )}
 
-        {keyRequired && !apiKeyValue && (
-          <div className="tip tip--warn" style={{ marginTop: 12 }}>
-            还没填 API Key，弹幕不会朗读。{keyHost ? `去 ${keyHost} 生成一个，` : ''}或改用 Edge 朗读 / 系统语音。
-          </div>
+        {/* 音频格式 / 拉最新模型都收进折叠：低频设置，不再把第一屏撑满 */}
+        {(showFormat || preset?.canListModels === true) && (
+          <Collapsible icon="tune" title="音频格式与模型" desc="拉一次最新型号；只追加，不自动切换">
+            {showFormat && (
+              <Select
+                label="音频格式"
+                value={t.format}
+                onChange={(v) => set('format', v)}
+                options={(preset?.formats || []).map((f: string) => ({ value: f, label: f }))}
+              />
+            )}
+            {preset?.canListModels === true && (
+              <div className="row" style={{ marginTop: 10, gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Button variant="tonal" small icon="refresh" onClick={fetchAudioModels} disabled={fetchingModels}>
+                  {fetchingModels ? '读取中…' : '获取音频模型'}
+                </Button>
+                <span className="row__hint">
+                  问一次 {preset?.name} 的接口，把最新的音频型号取回来；只加进上面的「模型」下拉，不会自动换掉你现在用的。
+                </span>
+              </div>
+            )}
+          </Collapsible>
         )}
+
+        {/* 这是全局默认。观众自己的声音、MiMo 的音色设计，都去「音色」页 */}
+        <div className="tip" style={{ marginTop: 8 }}>
+          这是所有人共用的默认音色。要让不同观众用不同声音说话，去「音色」页注册或管理：观众发
+          #音色列表 关键词 搜索、#绑定 序号 选定，也可以发 #设计 温柔的御姐音 现场造一个；
+          发 #删除音色 恢复默认。
+        </div>
+
+        {/* 只保留这一处试听：当前所选音色 + 下面这段文本（留空念默认句）。 */}
+        <div className="grid" style={{ marginTop: 12 }}>
+          <TextField
+            label="试听文本"
+            value={sample}
+            onChange={setSample}
+            onEnter={() => audition({ text: sample })}
+            placeholder="留空就念默认那句"
+          />
+          <div className="tts-try">
+            <Button
+              tour="audition"
+              variant="tonal"
+              small
+              icon="play"
+              onClick={() => audition({ text: sample })}
+              disabled={testing}
+            >
+              {testing ? '合成中…' : '试听'}
+            </Button>
+            <span className="row__hint">用当前配置和所选音色念上面这句话；留空念默认句。</span>
+          </div>
+        </div>
       </SettingsGroup>
+
       <SettingsGroup icon="check" title="开关">
         <Row label="启用语音播报">
           <Switch tour="tts-enabled" value={t.enabled} onChange={(v) => set('enabled', v)} />
@@ -588,10 +671,22 @@ export default function VoicePage({ config, patch, notify }: Props) {
 
       <SettingsGroup
         icon="vol" title="语速与语气"
+        wide
         desc={hideStyle ? '这个提供方不支持风格指令，用语速调' : '一句话告诉模型用什么语气念'}
         help={hideStyle ? undefined : '风格指令会作为 user 消息传给模型，用来控制语气、语速、情绪。文本里也能写（开心 语速稍快）、（东北话）这样的标签。'}
       >
-        <Row label={`语速 ${(Number(t.speed) || 1).toFixed(2)}×`} hint="1.00 为正常语速">
+        <Row
+          label={`语速 ${(Number(t.speed) || 1).toFixed(2)}×`}
+          hint={
+            isFish
+              ? '1.00 为正常语速；Fish 免费档由播放端变速不变调处理'
+              : t.provider === 'mimo'
+                ? 'MiMo 没有数值语速参数，快慢请在下面的风格指令里写'
+                : isOpenAi && isOpenAIRealtimeModel(t.model)
+                  ? '1.00 为正常语速；实时模型由播放端变速不变调处理'
+                  : '1.00 为正常语速'
+          }
+        >
           <div style={{ width: 200 }}>
             <Slider
               value={Number(t.speed) || 1}
@@ -623,10 +718,6 @@ export default function VoicePage({ config, patch, notify }: Props) {
             </div>
           </>
         )}
-      </SettingsGroup>
-
-      <SettingsGroup icon="power" title="当前状态">
-        <div className="row__hint">{state ? `正在${state === 'loading' ? '合成' : '播放'}…` : '空闲'}</div>
       </SettingsGroup>
 
       <Collapsible icon="stop" title="更多朗读规则" desc="节流、队列加速、语气词、换嗓子、重复去重">

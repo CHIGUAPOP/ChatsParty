@@ -1529,6 +1529,30 @@ body {
   gap: 8px;
 }
 
+/* 默认折叠：旧的常驻长说明把音色和试听挤出了第一屏 */
+.tts-guide > summary {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.tts-guide > summary::-webkit-details-marker {
+  display: none;
+}
+.tts-guide > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.18s ease;
+  flex: none;
+}
+.tts-guide[open] > summary::after {
+  transform: rotate(-135deg);
+}
+
 .tts-guide__title {
   font-size: 13px;
   font-weight: 600;
@@ -1541,6 +1565,12 @@ body {
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--md-sys-color-on-surface-variant);
+}
+
+/* Chromium 的 <details> 在部分主题样式下只把内容裁掉、布局盒还在，
+   重叠/溢出审计会把它当可见。这里显式藏掉，闭合时彻底不占位。 */
+.tts-guide:not([open]) > .tts-guide__steps {
+  display: none;
 }
 
 /* 音色一行：字段横向伸缩 + 右边的「试听这个音色」—— 换音色时逐个听。
@@ -1556,6 +1586,27 @@ body {
 
 .tts-voice .cp-field {
   flex: 1 1 0;
+}
+
+/* Fish / OpenAI 的 Key 状态行：只读展示 + 去音色页填写的按钮，不再摆第二套输入框 */
+.tts-keyline,
+.tts-modelline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+  min-width: 0;
+}
+
+.tts-keyline__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+  overflow-wrap: anywhere;
 }
 
 /* 字段盒顶就是描边顶边（标签浮在描边上），按钮 32dp 对着 56dp 的描边居中 */
@@ -5017,6 +5068,7 @@ body {
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
+  overflow-wrap: anywhere;
 }
 
 .cp-fold__desc {
@@ -5024,6 +5076,7 @@ body {
   font-weight: 400;
   line-height: 17px;
   color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
 }
 
 .cp-fold__meta {

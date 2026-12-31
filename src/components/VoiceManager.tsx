@@ -2,6 +2,7 @@ import React from 'react'
 import { createPortal } from 'react-dom'
 import { api, VoiceProfile } from '../lib/api'
 import { Button, Icon, Switch } from './ui'
+import { SOURCE_LABEL } from '../lib/tts-providers'
 
 interface Props {
   open: boolean
@@ -17,15 +18,6 @@ interface Props {
   /** 全局统一指定的型号（platform id -> 型号），用来显示「跟着全局」时实际用的是哪一档 */
   globalModels?: Record<string, string>
   notify: (m: string, e?: boolean) => void
-}
-
-/** 库里的 platform 存的是平台 id，这里翻成人话 */
-const SOURCE_LABEL: Record<string, string> = {
-  mimo: '小米 MiMo',
-  fish: 'Fish Audio',
-  edge: 'Edge 朗读',
-  openai: 'OpenAI',
-  system: '系统语音',
 }
 
 type FilterKey = 'all' | 'used' | 'idle' | 'off' | 'random'
@@ -132,13 +124,16 @@ export default function VoiceManager({
   const counts = React.useMemo(() => {
     let used = 0
     let off = 0
+    let idle = 0
     let random = 0
     for (const v of searched) {
       if ((usersBy.get(v.id) || []).length > 0) used++
       if (v.enabled === false) off++
+      // 同时「有人用」又「已停用」的音色不能从 idle 里倒扣两次；按筛选条件独立计数
+      if ((usersBy.get(v.id) || []).length === 0 && v.enabled !== false) idle++
       if (isRandomVoice(v)) random++
     }
-    return { all: searched.length, used, idle: searched.length - used - off, off, random }
+    return { all: searched.length, used, idle, off, random }
   }, [searched, usersBy])
 
   const filtered = React.useMemo(

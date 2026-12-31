@@ -11,7 +11,7 @@
  * 没绑定的人回落到全局默认配置（一般是 MiMo）。
  */
 
-const { PROVIDERS } = require('./tts.cjs')
+const { PROVIDERS, fishBase } = require('./tts.cjs')
 const { pickRandomStyle } = require('./voice-styles.cjs')
 const edge = require('./tts-edge.cjs')
 const sapi = require('./tts-sapi.cjs')
@@ -39,7 +39,14 @@ const DEFAULT_BASE = {
 
 function baseFor(source, cfg) {
   const custom = String(cfg?.platformBase?.[source] || '').trim()
-  return (custom || DEFAULT_BASE[source] || '').replace(/\/+$/, '')
+  if (custom) return custom.replace(/\/+$/, '')
+  // 老配置可能把 Fish / OpenAI 的接口地址写在朗读页的 tts.baseUrl 里；
+  // 那里和 platformBase 重复过一段时间。platformBase 为空时拿它补位，
+  // 免得「朗读页能合成、音色页搜索却走默认地址」这种半通不通。
+  if (cfg?.tts?.provider === source && String(cfg?.tts?.baseUrl || '').trim()) {
+    return String(cfg.tts.baseUrl).replace(/\/+$/, '')
+  }
+  return (DEFAULT_BASE[source] || '').replace(/\/+$/, '')
 }
 
 function uid() {
@@ -80,18 +87,21 @@ const STATIC_VOICES = {
  *  1. 路径是 /model （没有 /v1 前缀）—— 旧文档里的 /v1/models 现在已经 404。
  *     但 /v1/tts 又确实带 /v1，同一家平台两套前缀并存，别想当然。
  *  2. 音色 id 字段叫 **_id**，合成时作为 reference_id 用。
- *  3. title 是前缀/子串匹配而非全文检索，翻页深了结果会很泛；
- *     另外服务端只认这一个筛选条件，语言过滤只能在拉回来的结果里本地做。
+ *  3. 当前 /model 已支持 language 参数；title 也不再只是前缀匹配，而是覆盖
+ *     title / description / tags。服务端筛选优先，本地再兜底一层。
+ *  4. page_size 必须与界面 limit 对齐。旧实现 page_size=limit*4 却只取前 limit 条，
+ *     第 2 页从 limit*4 之后开始，中间 3/4 的搜索结果永远拿不到。
  */
 async function searchFish({ apiKey, keyword, limit, page = 1, language = '', baseUrl, mode = 'system' }) {
   if (!apiKey) throw new Error('还没填 Fish Audio 的 API Key')
-  const base = String(baseUrl || DEFAULT_BASE.fish).replace(/\/+$/, '')
+  const base = fishBase(baseUrl)
   const url = new URL(`${base}/model`)
   url.searchParams.set('page_number', String(Math.max(page, 1)))
-  // 多拉一些再本地过滤（语言、关键词都是在本地二次筛的），上限 100
-  url.searchParams.set('page_size', String(Math.min(Math.max(limit, 1) * 4, 100)))
+  // 服务端已经认 language / title，按界面要的条数一页一页翻，不再跳号。
+  url.searchParams.set('page_size', String(Math.min(Math.max(limit, 1), 100)))
   const kw = String(keyword || '').trim()
   if (kw) url.searchParams.set('title', kw)
+  if (language) url.searchParams.set('language', language)
 
   let res
   try {
@@ -116,10 +126,10 @@ async function searchFish({ apiKey, keyword, limit, page = 1, language = '', bas
   let items = Array.isArray(json?.items) ? json.items : []
   const total = Number(json?.total) || items.length
 
-  // 只要能直接拿来合成的 TTS 音色，排除变声器（svc）和训练失败的
-  items = items.filter((it) => (it.type || 'tts') === 'tts' && it.state !== 'failed')
+  // 只要训练完成的 TTS 音色：排除变声器（svc）与 created/training/failed 的不可用档案
+  items = items.filter((it) => (it.type || 'tts') === 'tts' && (it.state || 'trained') === 'trained')
 
-  // 服务端只有 title 一个筛选条件，关键词其余维度（标签、简介）本地补一遍
+  // 服务端 title 已覆盖标题/简介/标签；本地仍留一层兜底，防止镜像/旧版接口不筛
   const kwLow = kw.toLowerCase()
   if (kwLow) {
     items = items.filter((it) => {

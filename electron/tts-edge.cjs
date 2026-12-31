@@ -4,7 +4,7 @@
  * Microsoft Edge「大声朗读」TTS。
  *
  * 免费、无需 API Key，中文音色质量接近商用水平（晓晓/云希/云扬等）。
- * 协议：wss + Sec-MS-GEC 签名（DRM 令牌，5 分钟一档，需要 SHA256），
+ * 协议：wss + Sec-MS-GEC v2 签名（DRM 令牌，5 分钟一档，CS64 + 自定义 SHA256），
  * 输出 audio-24khz-48kbitrate-mono-mp3。
  *
  * 消息格式（与 edge-tts 保持一致）：
@@ -16,11 +16,14 @@
 
 const crypto = require('node:crypto')
 const WebSocket = require('ws')
+const { generateSecMsGecV2 } = require('./tts-edge-drm.cjs')
 
 const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4'
 const CHROMIUM_FULL_VERSION = '143.0.3650.75'
 const CHROMIUM_MAJOR = CHROMIUM_FULL_VERSION.split('.')[0]
-const SEC_MS_GEC_VERSION = `1-${CHROMIUM_FULL_VERSION}`
+// 2026-10 起微软强制 v2（v1 固定 403）。版本号里的 2 不能省，
+// 但也不能只把 1 改成 2 而继续用旧 SHA256 —— 令牌主体也变成了 <CS64>-<SHA256>。
+const SEC_MS_GEC_VERSION = `2-${CHROMIUM_FULL_VERSION}`
 const BASE_HOST = 'speech.platform.bing.com/consumer/speech/synthesize/readaloud'
 const WSS_URL = `wss://${BASE_HOST}/edge/v1?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}`
 const VOICE_LIST_URL = `https://${BASE_HOST}/voices/list?trustedclienttoken=${TRUSTED_CLIENT_TOKEN}`
@@ -38,16 +41,9 @@ function uuidNoDash() {
   return crypto.randomUUID().replace(/-/g, '')
 }
 
-/** Windows file time 时间戳，向下取整到 5 分钟，再 SHA256 */
+/** Windows file time 时间戳，向下取整到 5 分钟，再生成 v2（CS64 + 自定义 SHA256）令牌 */
 function generateSecMsGec() {
-  let ticks = Date.now() / 1000 + clockSkewSeconds + WIN_EPOCH
-  ticks -= ticks % 300
-  ticks *= 1e7
-  return crypto
-    .createHash('sha256')
-    .update(`${ticks.toFixed(0)}${TRUSTED_CLIENT_TOKEN}`, 'ascii')
-    .digest('hex')
-    .toUpperCase()
+  return generateSecMsGecV2(Date.now() / 1000 + clockSkewSeconds)
 }
 
 function wsHeaders(extra) {
@@ -55,8 +51,9 @@ function wsHeaders(extra) {
     'User-Agent':
       `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ` +
       `(KHTML, like Gecko) Chrome/${CHROMIUM_MAJOR}.0.0.0 Safari/537.36 Edg/${CHROMIUM_MAJOR}.0.0.0`,
-    'Accept-Encoding': 'gzip, deflate, br',
+    'Accept-Encoding': 'gzip, deflate, br, zstd',
     'Accept-Language': 'en-US,en;q=0.9',
+    'Sec-WebSocket-Version': '13',
     Pragma: 'no-cache',
     'Cache-Control': 'no-cache',
     Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
@@ -224,10 +221,14 @@ function synthesizeOnce(cfg, text, style) {
       }
     })
 
-    ws.on('close', () => {
+    ws.on('close', (code, reasonBuf) => {
       if (!settled) {
         if (chunks.length) finish(null, { base64: Buffer.concat(chunks).toString('base64'), mime: 'audio/mpeg' })
-        else finish(new Error('Edge 语音连接被关闭，未收到音频'))
+        else {
+          const reason = reasonBuf ? String(reasonBuf) : ''
+          const extra = code ? `（关闭码 ${code}${reason ? `：${reason}` : ''}）` : ''
+          finish(new Error(`Edge 语音连接被关闭${extra}，未收到音频`))
+        }
       }
     })
   })
@@ -237,7 +238,15 @@ async function synthesize(cfg, text, style) {
   // 风格指令在 Edge 协议里没有等价位置，拼接到正文前由语音合成本身处理（保持简短）
   const finalText = text
   void style
-  return synthesizeOnce(cfg, finalText, style)
+  try {
+    return await synthesizeOnce(cfg, finalText, style)
+  } catch (e) {
+    // 上游 7.4.x 对断连 / 空音频做一次短退避重试。403 已在 synthesizeOnce 里
+    // 校时重试过一次，这里不再重复（用 __retried 标记继承过去）。
+    if (cfg && cfg.__retried) throw e
+    await new Promise((r) => setTimeout(r, 800))
+    return synthesizeOnce({ ...cfg, __retried: true }, finalText, style)
+  }
 }
 
 let voiceCache = { at: 0, list: null }
@@ -262,4 +271,4 @@ async function listVoices({ force } = {}) {
   return list
 }
 
-module.exports = { synthesize, listVoices, splitAudioFrame, VOICE_LIST_URL }
+module.exports = { synthesize, listVoices, splitAudioFrame, VOICE_LIST_URL, generateSecMsGec, SEC_MS_GEC_VERSION }

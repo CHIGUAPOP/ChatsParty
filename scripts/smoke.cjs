@@ -22,6 +22,16 @@ function ok(name, cond, extra) {
   }
 }
 
+/** 跑一下渲染层的纯 TS 模块（不启动界面）：esbuild 现场转成 CJS 再 require。 */
+function loadTsModule(rel) {
+  const esbuild = require('esbuild')
+  const file = path.join(__dirname, '..', rel)
+  const code = esbuild.transformSync(fs.readFileSync(file, 'utf8'), { loader: 'ts', format: 'cjs' }).code
+  const mod = { exports: {} }
+  new Function('module', 'exports', 'require', code)(mod, mod.exports, require)
+  return mod.exports
+}
+
 async function main() {
   console.log('\n[1] 二进制封包编解码')
   const body = JSON.stringify({ cmd: 'DANMU_MSG', info: ['x', '你好'] })
@@ -739,8 +749,8 @@ function checkProviderListFallback() {
     }
     const mined = fishModelsFromSpec(spec)
     ok(
-      'Fish 的型号清单能从官方规格里挖出来',
-      mined.length === 3 && mined[0] === 's1' && mined[2] === 's3-pro-free',
+      'Fish 的型号清单能从官方规格里挖出来（退役的 s1 不再推给用户）',
+      mined.length === 2 && mined[0] === 's3-pro' && mined[1] === 's3-pro-free',
       mined.join('/'),
     )
     ok(
@@ -748,10 +758,11 @@ function checkProviderListFallback() {
       Boolean(PROVIDERS.fish) && PROVIDERS.fish.canListModels === true,
     )
     ok(
-      'Fish 出厂型号是官方那一版（含 s3-pro-free / s3-pro）',
+      'Fish 出厂型号是官方那一版（默认放实测快的免费档，s1 已退役）',
       FISH_MODELS.includes('s3-pro-free') &&
         FISH_MODELS.includes('s3-pro') &&
-        FISH_MODELS[0] === 's2.1-pro-free',
+        FISH_MODELS[0] === 's2.1-pro-free' &&
+        !FISH_MODELS.includes('s1'),
       FISH_MODELS.join('/'),
     )
     ok(
@@ -770,12 +781,13 @@ function checkProviderListFallback() {
     )
   }
 
-  // ---- Fish 的密钥只有一把：朗读页跟音色页共用 platformKeys.fish ----
-  // 原来两处各填一遍，还会各存一份 —— 改了一边另一边不知道，
-  // 合成时用的到底是哪一把全看运气。
+  // ---- Fish / OpenAI 的接入配置只有一处：音色页「平台接入」 ----
+  // 朗读页只读状态 + 跳转，不再摆第二套 Key / Base URL / Fish 模型控件。
   ok(
-    '朗读页的 Fish 密钥读写的是音色页那把（platformKeys.fish）',
-    /patch\(\{ platformKeys: \{ fish: v \} \}\)/.test(voiceSrc),
+    '朗读页的 Fish / OpenAI Key 只读显示音色页那把（platformKeys）',
+    /config\.platformKeys\?\.fish/.test(voiceSrc) &&
+      /config\.platformKeys\?\.openai/.test(voiceSrc) &&
+      !/patch\(\{ platformKeys: \{ fish: v \} \}\)/.test(voiceSrc),
   )
   ok(
     'Fish 优先用音色页那把钥匙（老配置才回退朗读页那份）',
@@ -786,13 +798,15 @@ function checkProviderListFallback() {
     /keyRequired && !apiKeyValue/.test(voiceSrc) && /value=\{apiKeyValue\}/.test(voiceSrc),
   )
   ok(
-    '在朗读页改 Fish 密钥不会冲掉 MiMo 那把（tts.apiKey 不动）',
-    /if \(t\.provider === 'fish'\) patch\(\{ platformKeys: \{ fish: v \} \}\)/.test(voiceSrc) &&
-      !/patch\(\{ tts: \{ apiKey: v \} \}\)/.test(voiceSrc),
+    '朗读页只保留 MiMo / 自定义的 API Key 输入框',
+    /const setApiKey = \(v: string\) => set\('apiKey', v\)/.test(voiceSrc) &&
+      /needsKey && !externalPlatform/.test(voiceSrc),
   )
   ok(
-    '音色页说清 Fish 那把是同一把（不用填两遍）',
-    /朗读页选 Fish 时/.test(voicesSrc),
+    '音色页说清 Fish / OpenAI 的 Key 只在这里填',
+    /Fish \/ OpenAI 的 Key 只在这里填/.test(voicesSrc) &&
+      /label="Fish Audio API Key"/.test(voicesSrc) &&
+      /label="OpenAI API Key"/.test(voicesSrc),
   )
 
   // ---- 每个音色单独指定型号 ----
@@ -825,7 +839,7 @@ function checkProviderListFallback() {
   )
   ok(
     '全局那栏说清它跟「单独指定」的关系',
-    /统一指定/.test(voicesSrc),
+    /全局唯一/.test(voicesSrc) && /单独指定/.test(voicesSrc),
   )
 
   // ---- 说明文字不许再被悄悄删掉 ----
@@ -842,7 +856,7 @@ function checkProviderListFallback() {
   )
   ok(
     '音色页讲清 MiMo 的密钥跟朗读页共用，Fish / OpenAI 要单给',
-    /MiMo 的密钥不用在这里填/.test(voicesSrc) && /Fish Audio API Key/.test(voicesSrc),
+    /MiMo 的密钥跟朗读页共用同一把/.test(voicesSrc) && /Fish Audio API Key/.test(voicesSrc),
   )
   ok(
     '「音色设计」「音色选择」两个功能的说明还在',
@@ -857,6 +871,57 @@ function checkProviderListFallback() {
     '一项都没有的下拉给个占位（空壳点不动，用户会以为软件坏了）',
     /（没有可选项）/.test(uiSrc) && /disabled=\{options\.length === 0\}/.test(uiSrc),
   )
+
+  // ---- 朗读页「音色」下拉：Fish 的已注册音色必须真的进得去 ----
+  // 旧实现只读 preset.voices，Fish 的 preset.voices=[] → 永远只剩「（自定义）」空壳。
+  {
+    const P = loadTsModule('src/lib/tts-preset.ts')
+    const lib = [
+      { id: 'p1', name: '尼古喵喵', platform: 'fish', voice: 'fish-v1', enabled: true },
+      { id: 'p2', name: '停用的鱼', platform: 'fish', voice: 'fish-v2', enabled: false },
+      { id: 'p3', name: '朝比奈真冬', platform: 'fish', voice: 'fish-v3' },
+      { id: 'p4', name: '知秋', platform: 'mimo', voice: '', mimoMode: 'design' },
+      { id: 'p5', name: '一个 MiMo 档案', platform: 'mimo', voice: '冰糖' },
+      { id: 'p6', name: 'Edge 晓晓', platform: 'edge', voice: 'zh-CN-XiaoxiaoNeural' },
+    ]
+    const fish = P.buildVoiceOptions({ provider: 'fish', library: lib, preset: { voices: [] }, currentVoice: '' })
+    ok('Fish 下拉先给「默认音色（不指定）」', fish[0] && fish[0].value === '' && /默认音色/.test(fish[0].label), JSON.stringify(fish))
+    ok('已注册且启用的 Fish 音色进入下拉（带名字）', fish.some((o) => o.value === 'fish-v1' && /尼古喵喵/.test(o.label)) && fish.some((o) => o.value === 'fish-v3'), JSON.stringify(fish))
+    ok('已停用的 Fish 音色不出现在可选列表', !fish.some((o) => o.value === 'fish-v2'), JSON.stringify(fish))
+    ok('MiMo 的文字设计档案不会以空 voice 混进 Fish 下拉', !fish.some((o) => o.value === '' && /知秋/.test(o.label)))
+    ok('Fish 选项带 profileId（选中时能走 useAsDefault）', fish.find((o) => o.value === 'fish-v1')?.profileId === 'p1', JSON.stringify(fish))
+    const withCurrent = P.buildVoiceOptions({ provider: 'fish', library: [], preset: { voices: [] }, currentVoice: 'old-id' })
+    ok('当前音色不在库里时仍保留为「（当前）」', withCurrent.some((o) => o.value === 'old-id' && /当前/.test(o.label)), JSON.stringify(withCurrent))
+
+    const rt = P.buildVoiceOptions({
+      provider: 'openai', model: 'gpt-realtime-2.1-mini', library: [], currentVoice: 'marin',
+      preset: {
+        voices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'].map((id) => ({ id, label: id })),
+        realtimeVoices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'],
+        tts1Voices: ['alloy', 'ash', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer'],
+      },
+    })
+    ok('OpenAI Realtime 的声部过滤掉 fable/nova/onyx', !rt.some((o) => ['fable', 'nova', 'onyx'].includes(o.value)) && rt.some((o) => o.value === 'marin'), JSON.stringify(rt))
+    const t1 = P.buildVoiceOptions({
+      provider: 'openai', model: 'tts-1', library: [], currentVoice: 'alloy',
+      preset: {
+        voices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'].map((id) => ({ id, label: id })),
+        tts1Voices: ['alloy', 'ash', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer'],
+      },
+    })
+    ok('tts-1 只列它支持的 9 个声音', t1.length === 9 && !t1.some((o) => ['ballad', 'verse', 'marin', 'cedar'].includes(o.value)), JSON.stringify(t1))
+  }
+
+  // ---- 音色库变更 / 设为默认之后必须推配置，否则朗读页下拉和徽标停在旧值 ----
+  ok(
+    '音色库变更会推配置（sendLibraryChanged → pushConfig）',
+    /function sendLibraryChanged[\s\S]{0,900}?send\('voices:changed'[\s\S]{0,300}?pushConfig\(\)/.test(mainSrc),
+  )
+  ok(
+    '设为默认音色也会推配置',
+    /ipcMain\.handle\('voices:useAsDefault'[\s\S]{0,1400}?pushConfig\(\)|ipcMain\.handle\('voices:useAsDefault'[\s\S]{0,1400}?sendLibraryChanged\(\)/.test(mainSrc),
+  )
+  ok('VoiceManager 的 idle 计数不再重复倒扣', /let idle = 0/.test(vmSrc) && /return \{ all: searched\.length, used, idle, off, random \}/.test(vmSrc))
 }
 
 function checkOnboardingUpdateStyle() {
@@ -1611,6 +1676,8 @@ async function testVoices() {
 
   console.log('\n[17] Fish 合成实测探针')
   await testFishProbe()
+  console.log('\n[17b] 各供应商接口更新（Fish / OpenAI / Edge v2）')
+  await testTtsApiUpdates()
 
   console.log('\n[18] 控件改完立刻生效（播报复核与配置迁移）')
   testLiveControls()
@@ -4729,7 +4796,7 @@ async function testFishProbe() {
     // B2：默认模型就是免费档时，一次就能出声
     global.fetch = async (url) => (String(url).includes(wallet) ? fake({ type: 'free' }) : audio([1, 2, 3, 4, 5]))
     const free = await probeFish({ apiKey: 'k', voice: 'v1' })
-    ok('默认先试免费模型', free.tried[0].model === 's2.1-pro-free', JSON.stringify(free.tried?.map((t) => t.model)))
+    ok('默认先试快的免费模型（s2.1-pro-free）', free.tried[0].model === 's2.1-pro-free', JSON.stringify(free.tried?.map((t) => t.model)))
     ok('免费模型一次就过', free.ok === true && free.tried.length === 1, JSON.stringify(free.tried))
 
     // C：钱包 200 却合成 403 —— 有身份，就是没 TTS 权限
@@ -4753,6 +4820,16 @@ async function testFishProbe() {
     ok('报出实际能用的模型', Boolean(good.workingModel), JSON.stringify(good))
     ok('通过时带上实测结果', /合成实测通过/.test(good.message), good.message)
     ok('通过时不提默认音色', !/默认音色/.test(good.message), good.message)
+
+    // E：只有 tts:write 的 scoped key —— 钱包接口回 403 billing:read，但合成完全正常。
+    // 旧探活把钱包非 2xx 一律判成「Key 不认」，会让这种合法 Key 永远校验失败。
+    global.fetch = async (url) =>
+      String(url).includes(wallet)
+        ? fake({ code: 'api_key_scope_forbidden', required_scope: 'billing:read', message: 'missing scope' }, 403)
+        : audio([1, 2, 3, 4, 5])
+    const scoped = await probeFish({ apiKey: 'k', voice: 'v1' })
+    ok('钱包 403（缺 billing:read）不算 Key 无效', scoped.ok === true && scoped.bytes === 5, JSON.stringify(scoped))
+    ok('钱包 403 也记录状态，但不阻止真合成', scoped.account === 403 && scoped.workingModel === 's2.1-pro-free', JSON.stringify(scoped))
 
     // 没填 Key 时不要发任何请求
     global.fetch = async () => {
@@ -5493,7 +5570,7 @@ async function mockTts() {
       '',
     )
     ok('402 会换模型重试而不是直接判死', triedModels.length === 3, JSON.stringify(triedModels))
-    ok('重试顺序接着试免费模型', triedModels[1] === 's2.1-pro-free', JSON.stringify(triedModels))
+    ok('重试顺序接着试快的免费档', triedModels[1] === 's2.1-pro-free', JSON.stringify(triedModels))
     ok('兜底成功的音频照样返回', rescued.base64.length > 0 && rescued.mime === 'audio/mpeg')
     ok(
       '兜底会报出实际用的模型',
@@ -5999,8 +6076,16 @@ function testTtsGuide() {
     '真要 Key 的才警告（自定义服务经常不校验 Key）',
     /keyRequired = preset\?\.needsKey === true/.test(page) && /keyRequired && !apiKeyValue/.test(page),
   )
-  ok('有「试一句」+「试听」', /试一句/.test(page) && /audition\(\{ text: sample \}\)/.test(page))
-  ok('音色旁有「试听这个音色」', /试听这个音色/.test(page) && /audition\(\{ voice: t\.voice \}\)/.test(page))
+  ok(
+    '只保留一处试听：「试听文本」+「试听」',
+    /试听文本/.test(page) && /audition\(\{ text: sample \}\)/.test(page) && !/试听这个音色/.test(page),
+  )
+  ok(
+    '试听按钮带 tour 标记（教程要指着它）',
+    /tour="audition"/.test(page) && !/onClick=\{\(\) => audition\(\{ voice: t\.voice \}\)\}/.test(page),
+  )
+  ok('「怎么用」默认折叠，不再把第一屏撑满', /<details className="tts-guide" data-tour="guide"/.test(page))
+  ok('不再有重复的「当前状态」卡（顶栏已有）', !/title="当前状态"/.test(page) && !/测试语音/.test(page))
   ok('自定义提供方的模型 / 音色能自己写（以前只能改配置文件）', /freeForm = t\.provider === 'custom'/.test(page))
   ok(
     '试听接口收文本和音色',
@@ -6008,6 +6093,193 @@ function testTtsGuide() {
   )
   ok('试听仍然不换备用嗓子', /allowFallback: false/.test(main))
   ok('引导块有样式', /\.tts-guide \{/.test(css) && /\.tts-voice \{/.test(css))
+}
+
+
+/* ---------------- 各供应商接口更新（2026-12 实测结论） ---------------- */
+
+async function testTtsApiUpdates() {
+  const T = require('../electron/tts.cjs')
+  const { WebSocketServer } = require('ws')
+  const { generateSecMsGecV2 } = require('../electron/tts-edge-drm.cjs')
+  const realFetch = global.fetch
+  const ok200 = (buf) => ({
+    ok: true,
+    status: 200,
+    arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+  })
+  const err = (obj, status) => {
+    const buf = Buffer.from(JSON.stringify(obj), 'utf8')
+    return {
+      ok: false,
+      status,
+      arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+    }
+  }
+  let last = null
+  try {
+    // ---- Fish：基地址归一、免费档不传 prosody、付费只传 speed、不发 volume ----
+    global.fetch = async (url, opts) => {
+      last = { url: String(url), opts: opts || {} }
+      return ok200(Buffer.from([1, 2, 3, 4]))
+    }
+    const freeRes = await T.synthFish(
+      {
+        provider: 'fish', protocol: 'fish-tts', baseUrl: 'https://api.fish.audio/v1/tts',
+        apiKey: 'k', model: 's3-pro-free', voice: 'v1', format: 'mp3', speed: 1.25, volume: 0.55,
+      },
+      '你好',
+    )
+    ok('Fish 误填的完整端点被收成根地址（不双拼 /v1/tts）', last.url === 'https://api.fish.audio/v1/tts', last.url)
+    const freeBody = JSON.parse(last.opts.body)
+    ok('Fish 免费档完全不发 prosody（speed/volume 都会 400）', freeBody.prosody === undefined, JSON.stringify(freeBody))
+    ok('Fish 免费档把语速交给播放端：playbackRate = 1.25', freeRes.playbackRate === 1.25, String(freeRes.playbackRate))
+
+    await T.synthFish(
+      {
+        provider: 'fish', protocol: 'fish-tts', baseUrl: 'https://api.fish.audio/v1/',
+        apiKey: 'k', model: 's3-pro', voice: 'v1', format: 'mp3', speed: 1.4, volume: 0.55,
+      },
+      '你好',
+    )
+    const paidBody = JSON.parse(last.opts.body)
+    ok('Fish 付费档只发 prosody.speed（不再发 volume，也不双衰减）',
+      paidBody.prosody && paidBody.prosody.speed === 1.4 && !('volume' in paidBody.prosody), JSON.stringify(paidBody))
+    ok('Fish 基地址末尾的 /v1/ 也被收掉', last.url === 'https://api.fish.audio/v1/tts', last.url)
+
+    // 400 不能再一律甩锅「音色 id 不对」：平台原话要透出来
+    global.fetch = async () =>
+      err({ message: 'Model s3-pro-free does not support custom prosody volume control (prosody.volume).' }, 400)
+    await T.synthFish(
+      { provider: 'fish', protocol: 'fish-tts', baseUrl: 'https://api.fish.audio', apiKey: 'k', model: 's3-pro-free', voice: 'v1' },
+      'x',
+    ).then(
+      () => ok('Fish 400 应抛出错误', false),
+      (e) => ok('Fish 400 把平台原话透给用户', /prosody\.volume/.test(e.message), e.message),
+    )
+
+    // 获取模型：也走归一后的地址，不能拼出 /v1/tts/openapi.json
+    global.fetch = async (url) => {
+      last = { url: String(url), opts: {} }
+      return ok200(Buffer.from(JSON.stringify({
+        paths: { '/v1/tts': { post: { parameters: [{ in: 'header', name: 'model', schema: { enum: ['s1', 's3-pro-free', 's3-pro'] } }] } } },
+      })))
+    }
+    const mined = await T.listAudioModels({
+      tts: { provider: 'fish', baseUrl: 'https://api.fish.audio/v1/tts' },
+      platformBase: { fish: '' }, platformKeys: {},
+    })
+    ok('Fish 获取型号走 /openapi.json（不再 /v1/tts/openapi.json）',
+      last.url === 'https://api.fish.audio/openapi.json' && mined.ok, last.url)
+    ok('Fish 获取型号过滤退役的 s1', mined.ok && !mined.models.includes('s1') && mined.models.includes('s3-pro-free'), JSON.stringify(mined.models))
+
+    // ---- OpenAI 旧 /audio/speech：风格放 instructions，不混进正文 ----
+    global.fetch = async (url, opts) => {
+      last = { url: String(url), opts: opts || {} }
+      return ok200(Buffer.from([1, 2, 3]))
+    }
+    await T.synthesize(
+      { provider: 'openai', protocol: 'audio-speech', baseUrl: 'https://api.openai.com/v1', apiKey: 'k', model: 'gpt-4o-mini-tts', voice: 'marin', format: 'mp3', speed: 1.2 },
+      '要念的正文',
+      '温柔一点',
+    )
+    let ob = JSON.parse(last.opts.body)
+    ok('OpenAI gpt-4o-mini-tts 的风格走 instructions', ob.instructions === '温柔一点', JSON.stringify(ob))
+    ok('OpenAI 的 input 只剩正文（提示不会被念出来）', ob.input === '要念的正文', ob.input)
+    ok('OpenAI speed 做了范围夹取', ob.speed === 1.2, String(ob.speed))
+    await T.synthesize(
+      { provider: 'openai', protocol: 'audio-speech', baseUrl: 'https://api.openai.com/v1', apiKey: 'k', model: 'tts-1', voice: 'alloy', format: 'mp3' },
+      '正文',
+      '温柔一点',
+    )
+    ob = JSON.parse(last.opts.body)
+    ok('tts-1 不发 instructions 也不把提示拼进 input', ob.instructions === undefined && ob.input === '正文', JSON.stringify(ob))
+
+    // ---- OpenAI Realtime：本地假 WebSocket 验 request.create / delta / done / WAV ----
+    let seenUrl = ''
+    let seenMsg = null
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+    await new Promise((resolve) => wss.once('listening', resolve))
+    const port = wss.address().port
+    wss.on('connection', (ws, req) => {
+      seenUrl = req.url || ''
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString())
+        if (msg.type !== 'response.create') return
+        seenMsg = msg
+        const pcm = Buffer.from([0x10, 0x00, 0x20, 0x00])
+        ws.send(JSON.stringify({ type: 'response.output_audio.delta', delta: pcm.subarray(0, 2).toString('base64') }))
+        ws.send(JSON.stringify({ type: 'response.output_audio.delta', delta: pcm.subarray(2).toString('base64') }))
+        ws.send(JSON.stringify({ type: 'response.done', response: { status: 'completed' } }))
+      })
+    })
+    try {
+      const r = await T.synthesize(
+        {
+          provider: 'openai', protocol: 'audio-speech', baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: 'k',
+          model: 'gpt-realtime-2.1-mini', voice: 'cedar', format: 'mp3', speed: 1.3,
+        },
+        '实时朗读正文',
+        '欢快一点',
+      )
+      ok('Realtime 连接 ws(s)://.../v1/realtime?model=gpt-realtime-2.1-mini',
+        seenUrl.startsWith('/v1/realtime?model=gpt-realtime-2.1-mini'), seenUrl)
+      ok('Realtime 发 response.create + output_modalities audio',
+        seenMsg && seenMsg.type === 'response.create' && JSON.stringify(seenMsg.response.output_modalities) === '["audio"]', JSON.stringify(seenMsg && seenMsg.response.output_modalities))
+      ok('Realtime 的 instructions 带风格，input 只放正文',
+        seenMsg.response.instructions.includes('欢快一点') && seenMsg.response.input[0].content[0].text === '实时朗读正文', JSON.stringify(seenMsg.response.instructions))
+      ok('Realtime 声音走 response.audio.output.voice，请求 24k PCM',
+        seenMsg.response.audio.output.voice === 'cedar' && seenMsg.response.audio.output.format.rate === 24000, JSON.stringify(seenMsg.response.audio.output))
+      const wav = Buffer.from(r.base64, 'base64')
+      ok('Realtime 多块 PCM 拼成合法 WAV',
+        wav.toString('ascii', 0, 4) === 'RIFF' && wav.toString('ascii', 8, 12) === 'WAVE' && wav.length === 48 && wav.readUInt32LE(24) === 24000 && wav.readUInt32LE(40) === 4,
+        JSON.stringify({ len: wav.length, rate: wav.readUInt32LE(24), data: wav.readUInt32LE(40) }))
+      ok('Realtime 返回 audio/wav 的 MIME', r.mime === 'audio/wav', r.mime)
+    } finally {
+      await new Promise((resolve) => wss.close(resolve))
+    }
+    const rurl = T.openAIRealtimeUrl('https://api.openai.com/v1/', 'gpt-realtime-2.1-mini')
+    ok('Realtime URL 把 https 换成 wss，并带上 model',
+      rurl === 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini', rurl)
+
+    // ---- MiMo：pcm16 是裸 PCM，必须包 WAV；空描述要本地拦下，不能发非法请求 ----
+    let mimoCalls = 0
+    global.fetch = async () => {
+      mimoCalls++
+      const pcm = Buffer.from([1, 2, 3, 4])
+      return ok200(Buffer.from(JSON.stringify({ choices: [{ message: { audio: { data: pcm.toString('base64') } } }] }), 'utf8'))
+    }
+    const pcmRes = await T.synthesize(
+      { provider: 'mimo', protocol: 'chat-completions', baseUrl: 'https://api.xiaomimimo.com/v1', apiKey: 'k', format: 'pcm16', model: 'mimo-v2.5-tts', voice: '冰糖', mimoMode: 'preset' },
+      '你好',
+      '',
+    )
+    const pcmWav = Buffer.from(pcmRes.base64, 'base64')
+    ok('MiMo pcm16 裸 PCM 被包成 WAV，不再伪装成 audio/wav 原始数据',
+      pcmRes.mime === 'audio/wav' && pcmWav.toString('ascii', 0, 4) === 'RIFF' && pcmWav.length === 48, JSON.stringify({ mime: pcmRes.mime, len: pcmWav.length }))
+    mimoCalls = 0
+    await T.synthesize(
+      { provider: 'mimo', protocol: 'chat-completions', baseUrl: 'https://api.xiaomimimo.com/v1', apiKey: 'k', format: 'wav', model: 'mimo-v2.5-tts-voicedesign', mimoMode: 'design', designPrompt: '   ' },
+      '你好', '',
+    ).then(
+      () => ok('MiMo voicedesign 空描述应报错', false),
+      (e) => ok('MiMo voicedesign 空描述在本地拦截（不发请求）', /缺少描述/.test(e.message) && mimoCalls === 0, e.message),
+    )
+  } catch (e) {
+    ok('TTS 接口更新测试', false, e.message || String(e))
+  } finally {
+    global.fetch = realFetch
+  }
+
+  // ---- Edge TTS v2 令牌：与 rany2/edge-tts 7.4.3 Python 对拍的固定向量 ----
+  ok(
+    'Edge v2 令牌固定向量一致（CS64-自定义 SHA256）',
+    generateSecMsGecV2(1791888000) ===
+      '492D7694A183A45E-56E821F95D4579C5B7C7E33DC7303FF379EC36D510213555BBBB9EB17EF15876',
+    generateSecMsGecV2(1791888000),
+  )
+  ok('Edge 时间戳按 300 秒窗口取整（同一窗口同令牌）', generateSecMsGecV2(1791887700) === generateSecMsGecV2(1791887999))
+  ok('Edge 版本号是 v2-143.0.3650.75（不是只改了个 2）', edge.SEC_MS_GEC_VERSION === '2-143.0.3650.75', edge.SEC_MS_GEC_VERSION)
 }
 
 main().catch((e) => {

@@ -38,10 +38,14 @@ interface Props {
  * Edge 朗读和系统语音不算 —— 它们不配也能出声，但那是合成器的直声，机器味。
  * 自定义的（本地 CosyVoice 之类）只要填了地址就算，密钥可以没有。
  */
-function hasModelKey(t: any) {
+function hasModelKey(t: any, cfg?: any) {
   if (!t) return false
   if (t.provider === 'edge' || t.provider === 'system') return false
   if (t.provider === 'custom') return Boolean(String(t.baseUrl || '').trim())
+  // Fish / OpenAI 的 Key 存在 platformKeys，老配置才回退 tts.apiKey；只看后者会把
+  // 已经配好 Fish 的用户误判成「没配」，教程一上来就把提供方换成 MiMo。
+  if (t.provider === 'fish') return Boolean(String(cfg?.platformKeys?.fish || t.apiKey || '').trim())
+  if (t.provider === 'openai') return Boolean(String(cfg?.platformKeys?.openai || t.apiKey || '').trim())
   return Boolean(String(t.apiKey || '').trim())
 }
 
@@ -59,7 +63,7 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
   const plan = React.useRef<{ keep: boolean; wasFree: boolean } | null>(null)
   if (plan.current === null) {
     const t = config.tts
-    const keep = hasModelKey(t)
+    const keep = hasModelKey(t, config)
     plan.current = {
       keep,
       wasFree: !keep && (t?.provider === 'edge' || t?.provider === 'system'),
@@ -82,7 +86,7 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
    */
   const applyModelProvider = React.useCallback(async () => {
     const t = (cfgRef.current.tts || {}) as any
-    if (hasModelKey(t)) return
+    if (hasModelKey(t, cfgRef.current)) return
     // 名单读不到就用内置的顶着：教程照样能把提供方换好，别卡在这一步
     const list = await api.tts.providers().catch(() => null)
     const { providers: presets } = providersOrFallback(list)
@@ -181,7 +185,7 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
         title: '这一块写着怎么用',
         text: (
           <>
-            你选了哪一家，这里就写哪一家的用法：密钥去哪拿、模型选哪个、报错了怎么看。
+            你选了哪一家，这里就写哪一家的用法：密钥去哪拿、模型怎么选、报错了怎么看。点开折叠就能看。
             <br />
             右上角那个「去申请 Key」直接打开它的开发者页面。
           </>
@@ -194,9 +198,9 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
         title: plan.current?.keep ? '密钥你已经填好了' : '把密钥粘进来',
         text: plan.current?.keep ? (
           <>
-            你已经有能用的密钥了，这里不用再动。
+            你已经有能用的密钥了，这里显示的是已保存状态，不用再动。
             <br />
-            想换一把，点这个框重新粘就行。
+            想换一把，去「音色」页的「平台接入」重新填写 / 校验。
           </>
         ) : (
           <>
@@ -225,11 +229,11 @@ export default function Onboarding({ config, patch, loginInfo, page, goto, onDon
           <>
             点这个按钮，它会照现在的设置念一句给你听。
             <br />
-            想试自己的句子，在下面「试一句」里写一句，再点「试听」。
+            想试自己的句子，在上面的「试听文本」里写一句，再点「试听」。
           </>
         ),
         done: { click: true },
-        waitHint: '点一下「试听这个音色」',
+        waitHint: '点一下「试听」',
       },
       {
         id: 'enabled',
